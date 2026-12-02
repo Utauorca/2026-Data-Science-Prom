@@ -1,0 +1,10 @@
+# 不上傳任何資料（TIGPS 為受限資料）
+*.csv
+*.sav
+*.dta
+*.rds
+*.RData
+.Rhistory
+results/
+*_files/
+.quarto/

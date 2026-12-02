@@ -1,0 +1,1719 @@
+---
+title: "國中生數位使用特徵與憂鬱變化之因果推論"
+date: today
+lang: zh-TW
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    embed-resources: true
+    df-print: kable
+    code-fold: true
+    include-in-header:
+      text: |
+        <style>
+        body, h1, h2, h3, h4, h5, h6, p, li, td, th, caption,
+        .title, .subtitle, #TOC, .quarto-title-meta, figcaption {
+          font-family: "Times New Roman", "DFKai-SB", "標楷體", "BiauKai", "Kaiti TC", serif;
+        }
+        </style>
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+# ============================================================
+# 需要的檔案（與本 qmd 放在同一個資料夾）：plan2_panel_w1w2.csv
+# 第一次用請先在 Console 執行：install.packages(c("mice", "sandwich", "readr"))
+# 補值結果會存成 imp_plan2_w1.rds、imp_plan2_w2.rds；之後 render 直接讀檔。
+# 若改了補值設定，請先刪掉這兩個 rds 再 render。
+# 表格（CSV）與圖（PNG）另外存在 results/ 資料夾，圖檔名與 Overleaf 相同。
+# ============================================================
+library(mice)      # 補值、pool.scalar()（Rubin's rules）
+library(sandwich)  # vcovCL()：叢集穩健標準誤
+
+out_dir <- "results"
+dir.create(out_dir, showWarnings = FALSE)
+
+# 中文字型：Windows 用微軟正黑體；其他系統用 Noto Sans CJK TC
+if (.Platform$OS.type == "windows") {
+  windowsFonts(CJK = windowsFont("Microsoft JhengHei"))
+  cjk <- "CJK"
+} else {
+  cjk <- "Noto Sans CJK TC"
+}
+save_png <- function(file, width, height, draw) {
+  path <- file.path(out_dir, file)
+  png(path, width = width, height = height, units = "in", res = 300, family = cjk)
+  draw()
+  dev.off()
+  knitr::include_graphics(path)
+}
+save_csv <- function(df, file) readr::write_excel_csv(df, file.path(out_dir, file))
+
+# 數字格式
+f3  <- function(x) sprintf("%.3f", x)
+f2  <- function(x) sprintf("%.2f", x)
+fmt_p <- function(p) ifelse(p < .001, "<0.001", sprintf("%.3f", p))
+# 內文用：$p < 0.001$ 或 $p = 0.012$
+ptx <- function(p) ifelse(p < .001, "p < 0.001", paste0("p = ", sprintf("%.3f", p)))
+join <- function(x) if (length(x) == 0) "無" else paste(x, collapse = "、")
+```
+
+```{r}
+#| label: sec12-helpers
+#| include: false
+# ============================================================
+# 第 1–2 節（資料說明與 EFA 降維）另外需要：
+#   TIGPSw1_s.csv、TIGPSw2_s.csv（TIGPS 第一、二波學生問卷原始資料），與本 qmd 放在同一個資料夾
+#   install.packages(c("psych", "readr"))
+# 第 2 節的程式從原始資料產生 plan2_panel_w1w2.csv，供第 3 節之後使用。
+# ============================================================
+# 第 2 節內文用：.76、.76–.84、4,356
+dp <- function(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
+rg <- function(x) paste0(dp(min(x)), "–", dp(max(x)))
+cm <- function(n) format(n, big.mark = ",")
+```
+
+# 摘要 (Abstract) {.unnumbered}
+
+本研究以臺灣數位世代青少年的成長歷程追蹤研究（TIGPS）兩波追蹤資料（國七 2023 $\to$ 國八 2024，4,237 名學生、166 所學校），檢驗數位使用習慣與網路經驗的變化是否導致青少年憂鬱的變化。自變數為經 EFA 降維後的 14 個數位相關特徵，包括網路成癮、網路自我、現實自尊、上網時間等。本研究採 **First difference（FD）**，將同一名學生兩波的測量相減，消去不隨時間改變的未觀測混淆因子；零星缺失值以 multiple imputation 補值，並以學校為群集計算標準誤。結果顯示，14 個自變數中有 5 個達顯著，其中網路自我與網路成癮的增加會使憂鬱上升，現實自尊的提升則使憂鬱下降；娛樂上網時間等使用量指標則未偵測到顯著效應。此外，本研究以第二波的自變數作為 **Negative control exposure（NCE）**，發現其中 8 個自變數在單一時間點的關聯受未觀測的穩定特質混淆，以資料佐證採用 FD 的必要性。結果顯示，與憂鬱變化有關的並非上網時間的多寡，而是學生對網路的依賴與對自己的評價。
+
+**關鍵字：**青少年憂鬱、網路使用、追蹤資料、一階差分、負對照暴露、多重插補
+
+# 1 研究目的與動機 (Research Purpose and Motivation)
+
+過往探討數位科技與青少年身心健康的研究，多數侷限於橫斷面調查。Odgers 與 Jensen [1] 的回顧指出，數位使用與憂鬱、焦慮等指標的關聯微弱且高度分歧，既有研究多為相關性設計、對混淆因子的調整不足，而納入潛在混淆因子後，這些關聯會大幅減弱。他們也指出，青少年在網路上的風險往往反映其原本在現實生活中的脆弱性，例如家庭資源較少或既有的心理健康問題；在橫斷面資料下，無法分辨究竟是有問題的科技使用導致心理健康問題，還是原本就較脆弱的青少年較容易以不健康的方式使用科技 [1]。舉例來說，若學生缺乏家庭關懷，其網路成癮與憂鬱傾向便可能同時升高；此時觀察到的相關，可能來自這類未被測量的共同因素，也就是未觀測混淆因子（unmeasured confounder），而非網路成癮本身的效應。
+
+# 2 資料說明 (Data Description)
+
+## 2.1 資料來源
+
+```{r}
+#| label: data-read
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# ---------- 0. 讀取原始資料、配對、刪除性別不一致者 ----------
+read_raw <- function(f) as.data.frame(readr::read_csv(f, guess_max = 20000, show_col_types = FALSE, progress = FALSE))
+raw1 <- read_raw("TIGPSw1_s.csv")
+raw2 <- read_raw("TIGPSw2_s.csv")
+n_w1 <- nrow(raw1); n_w2 <- nrow(raw2)
+
+ids <- intersect(raw1$nstudent_id, raw2$nstudent_id)
+d1 <- raw1[match(ids, raw1$nstudent_id), ]
+d2 <- raw2[match(ids, raw2$nstudent_id), ]
+n_match <- length(ids)
+
+# 性別：1 女、2 男 -> 男 = 1；未填（負值）為 NA
+sex1 <- ifelse(d1$as1 > 0, as.numeric(d1$as1 == 2), NA)
+sex2 <- ifelse(d2$bs1 > 0, as.numeric(d2$bs1 == 2), NA)
+conflict <- !is.na(sex1) & !is.na(sex2) & sex1 != sex2
+n_sex_conflict <- sum(conflict)
+n_sex_onewave  <- sum(xor(is.na(sex1), is.na(sex2)) & !conflict)
+
+keep <- !conflict
+d1 <- d1[keep, ]; d2 <- d2[keep, ]
+male <- ifelse(is.na(sex2[keep]), sex1[keep], sex2[keep])
+n_paired <- nrow(d1)
+stopifnot(all(d1$nschool_id == d2$nschool_id))
+```
+
+本研究使用「臺灣數位世代青少年的成長歷程追蹤研究」（Taiwan i-Generation Panel Study, TIGPS）[2] 的國中學生問卷，取其前兩波資料：第一波（以下稱 wave1）於 2023 年調查，受訪者為國中七年級學生，共 `r cm(n_w1)` 人；第二波（以下稱 wave2）於 2024 年調查，同一批學生升上八年級，共 `r cm(n_w2)` 人。
+
+研究主題為青少年的數位生活與憂鬱，因此只納入三類變數：與數位生活相關的構念、憂鬱，以及性別。問卷中其他兩波都有、但與此主題無關的內容，例如社經地位、家庭氣氛、學校生活、霸凌、睡眠等，均未納入。只有 wave2 才有、無法跨波比較的題組，例如社群自我呈現、資訊課程內容等，也不納入。
+
+兩波資料以學生 ID 配對，只保留兩波都有作答的學生，共 `r cm(n_match)` 人。其中有 `r n_sex_conflict` 人兩波填答的性別不一致，可能是身分配錯或填答不可靠，因此予以刪除，最後的配對樣本為 `r cm(n_paired)` 人。只有一波填寫性別的 `r n_sex_onewave` 人予以保留，性別取有填寫的那一波。
+
+
+## 2.2 變數內容
+
+```{r}
+#| label: data-items-spec
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# ---------- 1. 題目對照表（wave2 題號、wave1 題號）----------
+P <- function(prefix, letters) paste0(prefix, strsplit(letters, "")[[1]])
+ITEM_SPEC <- list(
+  dep             = list(P("bs56", "abcdfghjklmn"), P("as72", "abcdefghijkl")),  # wave2 去掉 e、i（自傷、輕生）
+  s28_addict      = list(P("bs28", "abcdefghij"),   P("as41", "abcdefghij")),
+  s45_selfreg     = list(P("bs45", "abcd"),         P("as59", "abcd")),
+  s47_safety      = list(P("bs47", "abcdef"),       P("as61", "abcdef")),
+  s47_creation    = list(P("bs47", "ghi"),          P("as61", "ghi")),
+  s21_study       = list(P("bs21", "ab"),           P("as35", "ab")),
+  s21_entertain   = list(P("bs21", "cdef"),         P("as35", "cdef")),
+  s22_coping      = list(P("bs22", "abcdef"),       P("as37", "abcdef")),
+  s25_esteem_net  = list(P("bs25", "abc"),          P("as38", "abc")),
+  s25_esteem_real = list(P("bs25", "def"),          P("as38", "def")),
+  s25_diverge     = list(P("bs25", "ghijklmno"),    P("as38", "ghijklmno")),
+  s26_selfeval    = list(P("bs26", "abc"),          P("as40", "abc")),
+  s26_info        = list(P("bs26", "def"),          P("as40", "def")),
+  s43_access      = list(c("bs43a", "bs43b"),       c("as57a", "as57c")),
+  s44_motive      = list(P("bs44", "abcde"),        P("as58", "abcde")),
+  s46             = list(P("bs46", "abc"),          P("as60", "abc"))           # 是／否，兩波編碼相反
+)
+# wave1 只有 A 卷學生作答的構念（數位行為構念）
+FORM_A <- c("s21_study", "s21_entertain", "s22_coping", "s25_esteem_net", "s25_esteem_real",
+            "s25_diverge", "s26_selfeval", "s26_info", "s43_access", "s44_motive")
+```
+
+```{r}
+#| label: data-items-values
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# ---------- 2. 逐題取值：codes 保留原始代碼；items 負值設為 NA、s46 統一為 是 = 1 ----------
+codes <- list(); items <- list()
+for (k in names(ITEM_SPEC)) {
+  c2 <- ITEM_SPEC[[k]][[1]]; c1 <- ITEM_SPEC[[k]][[2]]
+  for (j in seq_along(c1)) {
+    nm <- sprintf("%s_%02d", k, j)
+    r1 <- d1[[c1[j]]]; r2 <- d2[[c2[j]]]
+    codes[[paste0(nm, "_w1")]] <- r1; codes[[paste0(nm, "_w2")]] <- r2
+    v1 <- ifelse(r1 < 0, NA, r1); v2 <- ifelse(r2 < 0, NA, r2)
+    if (k == "s46") { v1 <- as.numeric(v1 == 1); v2 <- as.numeric(v2 == 2) }  # wave1 1 = 是；wave2 2 = 是
+    items[[paste0(nm, "_w1")]] <- v1; items[[paste0(nm, "_w2")]] <- v2
+  }
+}
+codes <- as.data.frame(codes); items <- as.data.frame(items)
+item_names <- function(k) sprintf("%s_%02d", k, seq_along(ITEM_SPEC[[k]][[1]]))
+n_constructs <- length(ITEM_SPEC)                          # 16 組
+n_items      <- sum(sapply(ITEM_SPEC, function(s) length(s[[1]])))   # 78 題
+```
+
+每個構念由數題問卷題目組成，題目內容兩波相同，同一位學生在兩波各有一筆作答。本研究使用的構念共 `r n_constructs` 組、`r n_items` 題，兩波都有測量；差別只在 wave1 由哪些學生作答，據此可分為兩類。
+
+第一類是兩波都由所有學生作答的構念，包括網路成癮、上網學習自律、數位素養、電腦操作，以及憂鬱。網路成癮詢問學生無法上網時是否坐立不安、上網時間是否越來越長、上網是否已影響課業與身心健康等；上網學習自律詢問學生讀書時能否先關掉無關的網站與通知、能否先完成作業再玩手機；數位素養包含資訊安全（例如能否判斷搜尋關鍵字、清楚哪些訊息可以公開）與創作產製（例如能否二次創作、依著作權使用素材）兩部分；電腦操作是三個是非題；憂鬱則詢問最近一到兩週出現胃口不好、睡不好、悲傷、疲憊、無法專注、寂寞、焦慮等狀況的頻率。
+
+第二類是 wave2 由所有學生作答、但 wave1 只有 A 卷學生作答（wave1 有分成兩份問卷，一份稱為 A，另一份稱為 B）的構念，內容都是學生自己的網路行為與網路經驗，包括平日每天的上網時間（分為學習用途與娛樂社交用途）、遇到困難時如何利用網路因應、對自己在網路上與現實生活中的看法、在網路上與他人比較的傾向、取得 3C 產品與網路的經濟困難，以及上網的動機，本報告將這一類稱為「數位行為構念」。
+
+
+
+```{r}
+#| label: tab-constructs
+n_of <- function(...) sum(sapply(c(...), function(k) length(ITEM_SPEC[[k]][[1]])))
+constructs <- data.frame(
+  類別 = c("兩波皆由所有學生作答", rep("", 4),
+           "數位行為構念（wave1 僅 A 卷學生作答，wave2 所有學生作答）", rep("", 5)),
+  構念 = c("網路成癮", "上網學習自律", "數位素養（資訊安全、創作產製）", "電腦操作", "憂鬱",
+           "上網時間（學習、娛樂社交）", "網路因應", "網路與現實自我（網路自尊、現實自尊、網路分化逃避）",
+           "網路社會比較（自評型、資訊型）", "數位近用困難", "上網動機"),
+  題數 = c(n_of("s28_addict"), n_of("s45_selfreg"), n_of("s47_safety", "s47_creation"), n_of("s46"),
+           n_of("dep"), n_of("s21_study", "s21_entertain"), n_of("s22_coping"),
+           n_of("s25_esteem_net", "s25_esteem_real", "s25_diverge"), n_of("s26_selfeval", "s26_info"),
+           n_of("s43_access"), n_of("s44_motive")),
+  量尺 = c("1–4，很不符合到很符合", "1–4，很不符合到很符合", "1–5，很不同意到很同意", "是／否",
+           "0–4，完全沒有到最近兩週幾乎天天", "1–12，沒有到每天 5 小時以上", "1–4，從未到經常",
+           "1–4，很不符合到很符合", "1–4，很不同意到很同意", "1–4，從未到經常", "1–4，很不同意到很同意"))
+stopifnot(sum(constructs$題數) == n_items)
+knitr::kable(constructs, align = c("l", "l", "c", "l"),
+             caption = "表 2.1　本研究使用之構念、題數與量尺（量尺數值越大，代表該特性的程度越高）")
+```
+
+## 2.3 資料初步處理與降維
+
+```{r}
+#| label: data-sample
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# ---------- 3. 分析樣本：wave1 有作答數位行為構念的學生 ----------
+A_items <- unlist(lapply(FORM_A, item_names))
+in_plan <- rowSums(codes[paste0(A_items, "_w1")] != -999, na.rm = TRUE) > 0
+qn      <- trimws(d1$q_name)
+form_w1 <- ifelse(endsWith(qn, "A"), "A", ifelse(endsWith(qn, "B"), "B", NA))
+n_plan   <- sum(in_plan)
+n_plan_A <- sum(in_plan & form_w1 == "A")
+n_plan_B <- sum(in_plan & form_w1 == "B")
+n_drop_plan <- n_paired - n_plan
+
+it <- items[in_plan, ]; cd <- codes[in_plan, ]
+p1 <- d1[in_plan, ];    p2 <- d2[in_plan, ]
+n_school <- length(unique(p1$nschool_id))
+
+# wave1 不會上網（as34 = 2）者跳答上網時間，量尺 1 =「沒有」，因此設為 1
+no_internet_w1 <- ifelse(p1$as34 == 2, 1, ifelse(p1$as34 == 1, 0, NA))
+for (k in c("s21_study", "s21_entertain"))
+  for (nm in item_names(k)) it[[paste0(nm, "_w1")]][no_internet_w1 %in% 1] <- 1
+n_no_internet <- sum(no_internet_w1 %in% 1)
+
+# EFA 的 7 個問卷題組（數位相關構念；上網時間、數位近用、電腦操作與憂鬱不進入 EFA）
+BLOCKS <- list(
+  "網路成癮"       = item_names("s28_addict"),
+  "上網學習自律"   = item_names("s45_selfreg"),
+  "數位素養"       = c(item_names("s47_safety"), item_names("s47_creation")),
+  "網路因應"       = item_names("s22_coping"),
+  "網路與現實自我" = c(item_names("s25_esteem_net"), item_names("s25_diverge"), item_names("s25_esteem_real")),
+  "網路社會比較"   = c(item_names("s26_selfeval"), item_names("s26_info")),
+  "上網動機"       = item_names("s44_motive"))
+```
+
+由於數位行為構念在 wave1 只有作答 A 卷題目的學生才有資料，本報告只保留 wave1 有作答數位行為構念的學生，共 `r cm(n_plan)` 人：包括 A 卷學生 `r cm(n_plan_A)` 人，以及補填 A 卷附加問卷的 B 卷學生 `r n_plan_B` 人。其餘 `r cm(n_drop_plan)` 位學生在 wave1 沒有數位行為構念的資料，無法進行兩波比較，所以不納入。因此分析樣本中不會有因分卷而缺失的資料，不需要以補值方式補上整卷沒有作答的題目。
+
+
+分析樣本中的數位相關構念共 `r length(BLOCKS)` 個問卷題組、`r length(unlist(BLOCKS))` 題。同一題組的題目高度相關、資訊重疊，因此將每個題組的題目合成分數，作為後續使用的特徵。
+
+合成前需要確認題目確實測量同一件事，因此我們將採用探索性因素分析（Exploratory Factor Analysis, EFA），EFA 只用該題組內題目之間的共同變異來找出背後的潛在構念，適合這個目的。本報告的降維原則是希望每個題組盡量合成 1 個特徵，只有題組內出現與其他題目無關的題目時，才分成多個特徵。
+
+判斷只使用兩種方法：單因素 EFA 的負荷，以及 Cronbach's $\alpha$。EFA 使用 wave2（國八）的資料，理由是 wave2 沒有分卷，所有題組由同一份問卷、同樣的題序施測；Cronbach's $\alpha$ 則在 wave1 與 wave2 各計算一次。兩種方法分別回答兩個問題：**題目能不能合成同一個分數**，以及合成的分數是否可靠。
+
+### 缺失資料：各題組分別排除未作答者
+
+```{r}
+#| label: efa-missing
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# 各題組 wave2 的作答情形：完整作答人數、整組未答人數、只答部分題目的人數
+efa_n <- sapply(BLOCKS, function(its) {
+  X <- it[paste0(its, "_w2")]
+  c(n = sum(complete.cases(X)), all_na = sum(rowSums(is.na(X)) == ncol(X)),
+    partial = sum(rowSums(is.na(X)) > 0 & rowSums(is.na(X)) < ncol(X)))
+})
+```
+
+每個題組的 EFA 只使用該題組的題目，因此各題組分別排除在該題組有缺失的學生，不會因為其他題組有缺失而被排除。檢查 wave2 資料後發現，有缺失的學生`r if (all(efa_n["partial", ] == 0)) "全部是整個題組都沒有資料" else "大多是整個題組都沒有資料"`且數量極低，因此不考慮補值，各題組的人數為 `r cm(n_plan)` 人減去該題組未作答的人數（表 2.2）。
+
+```{r}
+#| label: tab-missing
+knitr::kable(data.frame(題組 = names(BLOCKS), 整組未作答人數 = efa_n["all_na", ],
+                        EFA人數 = cm(efa_n["n", ]), row.names = NULL, check.names = FALSE),
+             col.names = c("題組", "整組未作答人數", "EFA 人數"), align = c("l", "r", "r"),
+             caption = "表 2.2　各題組 wave2 未作答人數與 EFA 人數")
+```
+
+### 不進入 EFA 的變數
+
+以下變數不進入 EFA，照原構念計分（表 2.3）。
+
+| 變數 | 理由 |
+|---|---|
+| 上網時間（學習、娛樂社交） | 選項是 1–12 的時間級距，和其他題組的同意或頻率量尺性質不同 |
+| 數位近用困難 | 只有 2 題，無法進行因素分析 |
+| 電腦操作 | 3 個是非題，內容各自獨立（定位找資訊、定期換密碼、他人知道密碼），不構成同一構念 |
+| 憂鬱 | 本研究主要關注的變數，與數位相關構念分開處理，不與它們合併 |
+
+: 表 2.3　不進入 EFA 的變數
+
+### 方法一：單因素 EFA 的負荷
+
+每個題組只抽取 1 個因素，檢查每一題在這個因素上的負荷。負荷代表題目與共同因素的關聯程度；所有題目負荷都夠高，表示題目都反映同一個共同因素，可以合成 1 個分數。
+
+根據既有文獻整理之因素負荷量分級標準 [3]，負荷量絕對值落於 $0.32\text{–}0.44$ 區間代表題項與構念之關聯偏弱（Poor），達 $0.45$ 以上始具尚可之解釋力。因此，本研究以 $\lvert\lambda\rvert = 0.40$ 作為題項聚合與拆分的篩選門檻：當題組內所有題項負荷量皆 $\ge 0.40$ 時，直接整併為單一特徵；若存在負荷量 $< 0.40$ 之題項，因其與同組其他題項關聯過弱，故將其拆分另成一組，並對兩組分別重做單因素 EFA；此外，若分出之題組少於 3 題，則直接刪除以維持構念辨識的穩健性。由於題目只有 4 或 5 個順序選項，Pearson 相關會低估題目間的相關，因此 EFA 以多分格相關（polychoric correlation）為基礎 [4]，並以主軸因素法（principal axis factoring）萃取因素。
+
+單因素 EFA 的計算步驟，設某題組有 $p$ 題，每個題組依下列步驟計算各題的負荷：
+
+**步驟 1：設定單因素模型。**假設第 $j$ 題的作答背後有一個連續的潛在反應 $x_j^{*}$（標準化後之特徵），由同一個共同因素 $F$ 與題目特有的誤差 $\varepsilon_j$ 組成：
+
+$$
+x_j^{*} = \lambda_j F + \varepsilon_j,\qquad j = 1,\dots,p, \tag{1}
+$$
+
+其中 $F$ 與 $\varepsilon_j$ 互相獨立，$\operatorname{Var}(F)=1$。$\lambda_j$ 為第 $j$ 題的**負荷**，即題目與共同因素的相關；$\lambda_j^{2}$ 為共同性，代表該題變異中可由共同因素解釋的比例；$\psi_j = 1-\lambda_j^{2}$ 為誤差變異。在此模型下，題目間的相關矩陣可寫成
+
+$$
+\mathbf{R} = \boldsymbol{\lambda}\boldsymbol{\lambda}^{\top} + \boldsymbol{\Psi}, \tag{2}
+$$
+
+其中 $\boldsymbol{\lambda}=(\lambda_1,\dots,\lambda_p)^{\top}$，$\boldsymbol{\Psi}$ 為以 $\psi_j$ 為對角元素的對角矩陣。
+
+**步驟 2：估計每題的門檻。**題目只觀察到 $x_j^{*}$ 落在哪一段：作答為 $k$ 代表 $\tau_{j,k-1} < x_j^{*} \le \tau_{j,k}$。門檻由各選項的累積比例求得：
+
+$$
+\tau_{j,k} = \Phi^{-1}\!\left(P(\text{第 } j \text{ 題作答}\le k)\right), \tag{3}
+$$
+
+$\Phi$ 為標準常態分配函數。
+
+**步驟 3：估計每兩題的多分格相關。**對每一對題目 $(j, l)$，假設 $x_j^{*}$、$x_l^{*}$ 服從相關為 $\rho_{jl}$ 的二元標準常態分配。第 $j$ 題答 $a$、第 $l$ 題答 $b$，代表 $x_j^{*}$ 落在步驟 2 的門檻 $(\tau_{j,a-1}, \tau_{j,a}]$ 之間，$x_l^{*}$ 落在 $(\tau_{l,b-1}, \tau_{l,b}]$ 之間。因此，在相關為 $\rho$ 時，一位學生落在這一格的機率為
+
+$$
+\pi_{ab}(\rho) = \Phi_2(\tau_{j,a}, \tau_{l,b}; \rho) - \Phi_2(\tau_{j,a-1}, \tau_{l,b}; \rho) - \Phi_2(\tau_{j,a}, \tau_{l,b-1}; \rho) + \Phi_2(\tau_{j,a-1}, \tau_{l,b-1}; \rho), \tag{4}
+$$
+
+其中 $\Phi_2(\cdot,\cdot;\rho)$ 為相關 $\rho$ 的二元標準常態累積分配函數，並令 $\tau_{\cdot,0} = -\infty$、$\tau_{\cdot,K} = \infty$。門檻固定為步驟 2 的估計值，只有 $\rho$ 未知；以最大概似法估計 $\rho_{jl}$：
+
+$$
+\hat\rho_{jl} = \arg\max_{\rho}\; \sum_{a}\sum_{b} n_{ab}\,\log \pi_{ab}(\rho), \tag{5}
+$$
+
+其中 $n_{ab}$ 為第 $j$ 題答 $a$、第 $l$ 題答 $b$ 的人數。$p$ 題共有 $p(p-1)/2$ 對，全部估計後組成相關矩陣 $\mathbf{R}$。
+
+**步驟 4：設定共同性的起始值。**以複相關平方作為起始值：$h_j^{2} = 1 - 1/r^{jj}$，其中 $r^{jj}$ 為 $\mathbf{R}^{-1}$ 的第 $j$ 個對角元素。
+
+**步驟 5：計算負荷。**由式 (2)，將 $\mathbf{R}$ 的對角元素換成共同性 $h_j^{2}$，得到只保留共同變異的縮減相關矩陣 $\mathbf{R}_h$。取 $\mathbf{R}_h$ 的最大特徵值 $\theta_1$ 與對應的單位特徵向量 $\mathbf{v}_1$，估計負荷：
+
+$$
+\hat{\boldsymbol{\lambda}} = \sqrt{\theta_1}\,\mathbf{v}_1 . \tag{6}
+$$
+
+**步驟 6：更新共同性並重複。**以 $h_j^{2}=\hat\lambda_j^{2}$ 更新共同性，回到步驟 5 重新計算，直到共同性的變化小於 $10^{-6}$ 為止。
+
+**步驟 7：依負荷判斷。**以收斂後的 $\hat\lambda_j$ 套用判斷規則：所有題目 $\hat\lambda_j \geq .40$ 則合成 1 個特徵；有題目 $<.40$ 則將其分出，兩組各自以其題目重複步驟 4 至 6。
+
+```{r}
+#| label: efa-tools
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# ---------- 4. EFA 工具：多分格相關（psych）＋ 單因素主軸因素法 ----------
+poly_R <- function(X) psych::polychoric(X, correct = 0)$rho
+
+paf1 <- function(R, tol = 1e-6, max_iter = 500) {
+  h2 <- 1 - 1 / diag(solve(R))                       # 步驟 4：起始共同性 = 複相關平方
+  for (iter in seq_len(max_iter)) {
+    Rh <- R; diag(Rh) <- h2                          # 步驟 5：縮減相關矩陣
+    e  <- eigen(Rh, symmetric = TRUE)
+    lam <- sqrt(max(e$values[1], 0)) * e$vectors[, 1]
+    new <- lam^2                                     # 步驟 6：更新共同性
+    if (max(abs(new - h2)) < tol) { h2 <- new; break }
+    h2 <- new
+  }
+  if (sum(lam) < 0) lam <- -lam
+  setNames(lam, colnames(R))
+}
+
+w2_block <- function(its) { X <- it[paste0(its, "_w2")]; names(X) <- its; X }
+load1 <- function(its) paf1(poly_R(w2_block(its)))
+
+# 步驟 7：負荷 < .40 的題目分出去，兩組各自再做一次；分出去少於 3 題則刪除
+LOAD_CUT <- .40
+split_by_loading <- function(its) {
+  L <- load1(its)
+  low <- names(L)[L < LOAD_CUT]
+  if (length(low) == 0) return(list(list(items = its, L = L)))
+  high <- setdiff(its, low)
+  out <- split_by_loading(high)
+  if (length(low) >= 3) out <- c(out, split_by_loading(low))
+  out
+}
+
+efa_first <- lapply(BLOCKS, load1)                   # 整組一起做的單因素負荷
+efa_groups <- lapply(BLOCKS, split_by_loading)       # 依規則分組後，各組的負荷
+```
+
+### 方法二：Cronbach's $\alpha$
+
+以 Cronbach's $\alpha$ [5] 檢查每個特徵合成分數的內部一致性，因本數值定義與相關係數相似，本報告以 .70 以上為可接受、.80 以上為良好為判斷標準。$\alpha$ 在 wave1 與 wave2 各計算一次；兩波 $\alpha$ 都達標且相近，表示同一組題目在國七與國八都能合成分數。
+
+設某特徵由 $k$ 題組成，$\sigma_j^{2}$ 為第 $j$ 題的變異數，$\sigma_X^{2}$ 為 $k$ 題加總分數 $X=\sum_{j=1}^{k} x_j$ 的變異數，則
+
+$$
+\alpha = \frac{k}{k-1}\left(1 - \frac{\sum_{j=1}^{k}\sigma_j^{2}}{\sigma_X^{2}}\right). \tag{7}
+$$
+
+題目間的共變越大，加總分數的變異數相對於各題變異數總和就越大，$\alpha$ 也越接近 1。$\alpha$ 以各題原始分數計算，只使用該特徵所有題目都有作答的學生；wave1 與 wave2 分別計算。
+
+### 分數計算：題目平均
+
+每個特徵的分數為其組成題目的平均，而不是因素分數。以題目平均計分，在不同樣本之間較穩定，也容易解釋；因素分數的負荷則依樣本估計，換一個樣本就可能不同。本研究需要比較同一批學生的國七與國八分數，使用題目平均可確保兩波的計分方式完全相同（同樣的題目、同樣的權重）。
+
+### 結果：55 題 → 8 個特徵
+
+```{r}
+#| label: efa-features
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# ---------- 5. 特徵命名（分組由上面的規則決定；這裡只命名並核對）----------
+FEATURES <- list(
+  internet_addiction       = list(BLOCKS[["網路成癮"]], "網路成癮", "網路成癮"),
+  online_learning_selfreg  = list(BLOCKS[["上網學習自律"]], "上網學習自律", "上網學習自律"),
+  digital_literacy         = list(BLOCKS[["數位素養"]], "數位素養", "數位素養"),
+  online_coping            = list(BLOCKS[["網路因應"]], "網路因應", "網路因應"),
+  online_self              = list(c(item_names("s25_esteem_net"), item_names("s25_diverge")), "網路自我", "網路與現實自我"),
+  real_self_esteem         = list(item_names("s25_esteem_real"), "現實自尊", "網路與現實自我"),
+  online_social_comparison = list(BLOCKS[["網路社會比較"]], "網路社會比較", "網路社會比較"),
+  internet_motivation      = list(BLOCKS[["上網動機"]], "上網動機", "上網動機"))
+for (b in names(BLOCKS)) {
+  got  <- lapply(efa_groups[[b]], function(g) sort(g$items))
+  want <- lapply(Filter(function(f) f[[3]] == b, FEATURES), function(f) sort(f[[1]]))
+  stopifnot(setequal(sapply(got, paste, collapse = ","), sapply(want, paste, collapse = ",")))
+}
+feat_load <- lapply(FEATURES, function(f) {
+  for (g in efa_groups[[f[[3]]]]) if (setequal(g$items, f[[1]])) return(g$L)
+})
+```
+
+```{r}
+#| label: efa-alpha
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# ---------- 6. Cronbach's alpha 與平均題間相關（兩波）----------
+cronbach <- function(X) {
+  X <- X[complete.cases(X), , drop = FALSE]; k <- ncol(X)
+  k / (k - 1) * (1 - sum(apply(X, 2, var)) / var(rowSums(X)))
+}
+rbar <- function(a, k) a / (k + (1 - k) * a)
+rel <- t(sapply(FEATURES, function(f) {
+  a1 <- cronbach(it[paste0(f[[1]], "_w1")]); a2 <- cronbach(it[paste0(f[[1]], "_w2")])
+  k <- length(f[[1]])
+  c(k = k, a1 = a1, a2 = a2, r1 = rbar(a1, k), r2 = rbar(a2, k))
+}))
+```
+
+表 2.4 為`r length(BLOCKS)`個題組的 EFA 與信度結果。
+
+```{r}
+#| label: tab-efa
+efa_rows <- do.call(rbind, lapply(names(BLOCKS), function(b) {
+  fs <- names(Filter(function(f) f[[3]] == b, FEATURES))
+  do.call(rbind, lapply(seq_along(fs), function(i) {
+    f <- fs[i]; first <- i == 1
+    data.frame(
+      題組 = if (first) b else "", 題數 = if (first) length(BLOCKS[[b]]) else "",
+      EFA人數 = if (first) cm(efa_n["n", b]) else "",
+      整組單因素負荷 = if (first) rg(efa_first[[b]]) else "",
+      降維後特徵 = if (length(fs) > 1) paste0(FEATURES[[f]][[2]], "（", length(FEATURES[[f]][[1]]), " 題）") else FEATURES[[f]][[2]],
+      特徵內負荷 = rg(feat_load[[f]]),
+      alpha = paste0(dp(rel[f, "a1"]), "/", dp(rel[f, "a2"])))
+  }))
+}))
+knitr::kable(efa_rows, align = c("l", "r", "r", "c", "l", "c", "c"),
+             col.names = c("題組", "題數", "EFA 人數", "整組單因素負荷", "降維後特徵", "特徵內負荷", "α（wave1/wave2）"),
+             caption = "表 2.4　各題組的單因素 EFA 負荷與 Cronbach's α（整組單因素負荷為整個題組一起做單因素 EFA 的結果；特徵內負荷為每個特徵的題目單獨再做一次的結果）")
+```
+
+```{r}
+#| label: efa-text
+split_blocks <- names(BLOCKS)[sapply(efa_groups, length) > 1]
+one_blocks   <- setdiff(names(BLOCKS), split_blocks)
+real_first   <- efa_first[["網路與現實自我"]][item_names("s25_esteem_real")]
+lit <- feat_load[["digital_literacy"]]; cop <- feat_load[["online_coping"]]; mot <- feat_load[["internet_motivation"]]
+a_all <- rel[, c("a1", "a2")]
+n_a80 <- sum(apply(a_all, 1, min) >= .80)
+```
+
+**方法一：`r length(one_blocks)` 個題組合成 1 個特徵，`r join(split_blocks)`分成 2 個。**`r length(one_blocks)` 個題組所有題目的負荷都在 .40 以上，各合成 1 個特徵。網路與現實自我原本包含網路自尊、現實自尊與網路分化逃避三個子構念；整個題組一起做單因素 EFA 時，現實自尊 3 題的負荷只有 `r dp(min(real_first))` 至 `r dp(max(real_first))`，與其他 12 題幾乎無關，因此依規則分成另一組。兩組各自再做一次單因素 EFA 後，「網路自我」（網路自尊 3 題與網路分化逃避 9 題）負荷為 `r rg(feat_load$online_self)`，「現實自尊」為 `r rg(feat_load$real_self_esteem)`，都達標準。
+
+負荷達標但相對較低的題目有三處：數位素養中，創作產製 3 題（`r rg(lit[item_names("s47_creation")])`）明顯低於資訊安全 6 題（`r rg(lit[item_names("s47_safety")])`），合成的分數主要反映資訊安全；網路因應中，「玩遊戲來減少困擾」（`r dp(cop["s22_coping_05"])`）與「購物來改善心情」（`r dp(cop["s22_coping_06"])`）低於其他四題（`r rg(cop[1:4])`），這兩題屬於轉移注意的因應方式；上網動機中，「提升學習表現」（`r dp(mot["s44_motive_03"])`）較低。
+
+**方法二：`r length(FEATURES)` 個特徵兩波的 $\alpha$ `r if (all(a_all >= .70)) "都達標" else "未全部達標"`。**所有特徵兩波 $\alpha$ 介於 `r dp(min(a_all))` 至 `r dp(max(a_all))`，其中 `r n_a80` 個兩波都在 .80 以上；兩波 $\alpha$ 的差距最大只有 `r dp(max(abs(a_all[, 1] - a_all[, 2])))`。最低的是`r FEATURES[[which.min(apply(a_all, 1, min))]][[2]]`（`r rg(a_all[which.min(apply(a_all, 1, min)), ])`），與其中兩題負荷較低一致。
+
+## 2.4 降維後保留的變數
+
+```{r}
+#| label: panel-build
+#| echo: true
+#| code-fold: true
+#| code-summary: "程式碼"
+# ---------- 7. 建立降維資料 plan2_panel_w1w2.csv ----------
+EXTRA <- list(
+  online_time_study         = list(item_names("s21_study"), "上網時間-學習"),
+  online_time_leisure       = list(item_names("s21_entertain"), "上網時間-娛樂社交"),
+  digital_access_difficulty = list(item_names("s43_access"), "數位近用困難"),
+  depression                = list(item_names("dep"), "憂鬱"),
+  op_location_search        = list("s46_01", "電腦操作-定位找資訊"),
+  op_change_password        = list("s46_02", "電腦操作-定期換密碼"),
+  op_password_shared        = list("s46_03", "電腦操作-他人知道我的密碼"))
+ALL <- c(lapply(FEATURES, `[`, 1:2), EXTRA)
+
+panel <- data.frame(
+  nstudent_id = p1$nstudent_id, nschool_id = p1$nschool_id,
+  school_class_w1 = p1$school_class, form_w1 = form_w1[in_plan],
+  school_type_w2 = p2$school_type, digi_level_w2 = p2$digi_level,
+  male = male[in_plan], no_internet_w1 = no_internet_w1,
+  literacy_dontknow_n_w1 = rowSums(cd[paste0(BLOCKS[["數位素養"]], "_w1")] == -7, na.rm = TRUE))
+for (v in names(ALL)) for (w in c("w1", "w2")) {
+  s <- rowMeans(it[paste0(ALL[[v]][[1]], "_", w)], na.rm = TRUE)
+  panel[[paste0(v, "_", w)]] <- ifelse(is.nan(s), NA, s)
+}
+# 安全檢查：資料夾裡已有 plan2_panel_w1w2.csv 時，先逐格比對；
+# 內容不同就不覆蓋，改存成 plan2_panel_w1w2_new.csv 並停止 render，請人工檢查
+panel_file <- "plan2_panel_w1w2.csv"
+if (file.exists(panel_file)) {
+  old <- as.data.frame(readr::read_csv(panel_file, show_col_types = FALSE))
+  tmp <- tempfile(fileext = ".csv")
+  readr::write_excel_csv(panel, tmp, na = "")
+  new <- as.data.frame(readr::read_csv(tmp, show_col_types = FALSE))
+  same <- identical(dim(old), dim(new)) && identical(names(old), names(new)) &&
+    isTRUE(all.equal(old, new, check.attributes = FALSE, tolerance = 1e-12))
+  if (!same) {
+    readr::write_excel_csv(panel, "plan2_panel_w1w2_new.csv", na = "")
+    stop("新產生的 panel 與現有的 plan2_panel_w1w2.csv 不同；新檔已存成 plan2_panel_w1w2_new.csv，原檔未覆蓋。")
+  }
+}
+readr::write_excel_csv(panel, panel_file, na = "")
+```
+
+表 2.5 為降維後保留的 `r length(ALL)` 個變數，存成 `plan2_panel_w1w2.csv`，供第 3 節之後的分析使用。
+
+
+```{r}
+#| label: tab-final
+scale_of <- c(internet_addiction = "1–4", online_learning_selfreg = "1–4", digital_literacy = "1–5",
+              online_coping = "1–4", online_self = "1–4", real_self_esteem = "1–4",
+              online_social_comparison = "1–4", internet_motivation = "1–4",
+              online_time_study = "1–12", online_time_leisure = "1–12", digital_access_difficulty = "1–4",
+              depression = "0–4", op_location_search = "0/1", op_change_password = "0/1", op_password_shared = "0/1")
+grp <- ifelse(names(ALL) %in% names(FEATURES), paste0("EFA 降維（", length(FEATURES), " 個）"),
+       ifelse(startsWith(names(ALL), "op_"), "單題（3 個）", "照原構念計分（4 個）"))
+final_tab <- data.frame(類別 = ifelse(duplicated(grp), "", grp),
+                        變數 = sapply(ALL, `[[`, 2),
+                        題數 = sapply(ALL, function(a) length(a[[1]])),
+                        量尺 = scale_of[names(ALL)], row.names = NULL)
+knitr::kable(final_tab, align = c("l", "l", "c", "c"),
+             caption = "表 2.5　降維後保留的變數（每個變數都有 wave1 與 wave2 兩個值；分數為該變數題目的平均，題目量尺相同，未另做標準化）")
+```
+
+```{r}
+#| label: data
+w1 <- function(v) paste0(v, "_w1")
+w2 <- function(v) paste0(v, "_w2")
+
+Y <- "depression"
+P <- c("internet_addiction", "online_learning_selfreg", "digital_literacy",
+       "online_coping", "online_self", "real_self_esteem",
+       "online_social_comparison", "internet_motivation",
+       "online_time_study", "online_time_leisure", "digital_access_difficulty",
+       "op_location_search", "op_change_password", "op_password_shared")   # 14 個自變數
+V <- c(Y, P)
+
+lab <- c("depression" = "憂鬱", "internet_addiction" = "網路成癮",
+         "online_learning_selfreg" = "上網學習自律", "digital_literacy" = "數位素養",
+         "online_coping" = "網路因應", "online_self" = "網路自我",
+         "real_self_esteem" = "現實自尊", "online_social_comparison" = "網路社會比較",
+         "internet_motivation" = "上網動機", "online_time_study" = "上網時間：學習",
+         "online_time_leisure" = "上網時間：娛樂社交", "digital_access_difficulty" = "數位近用困難",
+         "op_location_search" = "操作：定位找資訊", "op_change_password" = "操作：定期換密碼",
+         "op_password_shared" = "操作：他人知我密碼",
+         "gender男" = "性別（男）", "(Intercept)" = "截距")
+
+raw_all <- read.csv("plan2_panel_w1w2.csv", fileEncoding = "UTF-8-BOM")
+n_all   <- nrow(raw_all)
+n_dk    <- sum(raw_all$literacy_dontknow_n_w1 == 9)
+raw     <- raw_all[raw_all$literacy_dontknow_n_w1 != 9, ]
+rownames(raw) <- NULL
+
+stopifnot(sum(is.na(raw$male)) == 0)     # 性別不可有缺失（模型直接使用）
+school <- raw$nschool_id
+gender <- factor(raw$male, 0:1, c("女", "男"))
+N      <- nrow(raw)
+G      <- length(unique(school))
+
+# 缺失概況
+miss1   <- sapply(V, function(v) sum(is.na(raw[[w1(v)]])))
+miss2   <- sapply(V, function(v) sum(is.na(raw[[w2(v)]])))
+n_anyNA <- sum(!complete.cases(raw[c(w1(V), w2(V))]))
+max_miss_v   <- names(which.max(c(setNames(miss1, w1(V)), setNames(miss2, w2(V)))))
+max_miss_n   <- max(miss1, miss2)
+```
+
+```{r}
+#| label: impute
+# ---------- 國七、國八分開補值 ----------
+# 補國七：只用國七的 15 個變數；補國八：只用國八的 15 個變數。
+# 性別與國七卷別是不隨時間改變的背景變數，兩次補值都放入當輔助變數（本身不補）。
+m <- 20
+aux <- data.frame(male = raw$male, form = factor(raw$form_w1))
+
+run_mice <- function(dat, file, seed) {
+  if (file.exists(file)) return(readRDS(file))
+  imp <- mice(dat, m = m, maxit = 10, method = make.method(dat), seed = seed, printFlag = FALSE)
+  saveRDS(imp, file)
+  imp
+}
+d1 <- data.frame(raw[w1(V)], aux)
+d2 <- data.frame(raw[w2(V)], aux)
+imp1 <- run_mice(d1, "imp_plan2_w1.rds", 20261201)
+imp2 <- run_mice(d2, "imp_plan2_w2.rds", 20261202)
+
+# 第 j 份國七補值與第 j 份國八補值合併，成為第 j 份完整資料
+imp_list <- lapply(seq_len(m), function(j)
+  data.frame(complete(imp1, j)[w1(V)], complete(imp2, j)[w2(V)]))
+
+# 補值檢查
+logged_ok <- is.null(imp1$loggedEvents) && is.null(imp2$loggedEvents)
+rng_ok <- all(sapply(c(w1(V), w2(V)), function(v) {
+  r <- range(raw[[v]], na.rm = TRUE)
+  all(sapply(imp_list, function(d) min(d[[v]]) >= r[1] && max(d[[v]]) <= r[2]))
+}))
+mean_obs <- colMeans(raw[c(w1(V), w2(V))], na.rm = TRUE)
+mean_imp <- colMeans(do.call(rbind, imp_list)[c(w1(V), w2(V))])
+max_diff <- max(abs(mean_imp - mean_obs))
+```
+
+```{r}
+# ---------- 輸出補完的資料 ----------
+# long 格式：20 份補值資料上下疊在一起，用 .imp（第幾份，1–20）和 .id（第幾位學生）區分
+id_cols <- intersect(c("nstudent_id", "nschool_id", "school_class_w1", "form_w1",
+                       "school_type_w2", "digi_level_w2", "no_internet_w1",
+                       "literacy_dontknow_n_w1", "male"), names(raw))
+imp_out <- do.call(rbind, lapply(seq_len(m), function(j)
+  data.frame(.imp = j, .id = seq_len(N), raw[id_cols], imp_list[[j]], check.names = FALSE)))
+readr::write_excel_csv(imp_out, file.path(out_dir, "plan2_panel_w1w2_imputed_bywave.csv"), na = "")
+```
+
+
+
+```{r}
+#| label: standardize
+ctr <- sapply(V, function(v) mean(c(raw[[w1(v)]], raw[[w2(v)]]), na.rm = TRUE))
+scl <- sapply(V, function(v)   sd(c(raw[[w1(v)]], raw[[w2(v)]]), na.rm = TRUE))
+std <- function(dat) {
+  for (v in V) for (w in c(w1(v), w2(v))) dat[[w]] <- (dat[[w]] - ctr[v]) / scl[v]
+  dat
+}
+dat_list <- lapply(imp_list, std)
+
+pool_fit <- function(fits, terms) {
+  n <- nobs(fits[[1]]); k <- length(coef(fits[[1]]))
+  Q <- sapply(fits, coef)
+  U <- sapply(fits, function(f) diag(vcovCL(f, cluster = school, type = "HC1")))
+  out <- t(sapply(terms, function(j) {
+    p  <- pool.scalar(Q[j, ], U[j, ], n = n, k = k)
+    se <- sqrt(p$t)
+    c(est = p$qbar, se = se, df = p$df, p = 2 * pt(-abs(p$qbar / se), p$df),
+      fmi = (1 + 1 / length(fits)) * p$b / p$t)
+  }))
+  tq <- qt(0.975, out[, "df"])
+  cbind(out, lo = out[, "est"] - tq * out[, "se"], hi = out[, "est"] + tq * out[, "se"])
+}
+```
+
+```{r}
+#| label: models
+# ---------- FD ----------
+fd_data <- function(dat) {
+  dd <- data.frame(gender = gender)
+  for (v in V) dd[[v]] <- dat[[w2(v)]] - dat[[w1(v)]]
+  dd
+}
+f_fd    <- reformulate(c(P, "gender"), response = Y)
+fits_fd <- lapply(dat_list, function(dat) lm(f_fd, data = fd_data(dat)))
+fd      <- pool_fit(fits_fd, c(P, "gender男", "(Intercept)"))
+holm_fd <- p.adjust(fd[P, "p"], method = "holm")
+
+# ---------- NCE ----------
+nce <- t(sapply(P, function(x) {
+  f    <- reformulate(c(w1(x), w2(x), "gender"), response = w1(Y))
+  fits <- lapply(dat_list, function(dat) lm(f, data = cbind(dat, gender = gender)))
+  pool_fit(fits, w2(x))[1, ]
+}))
+holm_nce <- p.adjust(nce[, "p"], method = "holm")
+
+# ---------- 分類 ----------
+sig_fd  <- P[fd[P, "p"] < .05]
+sig_nce <- P[nce[, "p"] < .05]
+holm_fd_sig  <- P[holm_fd < .05]
+holm_nce_sig <- P[holm_nce < .05]
+cls_A <- intersect(sig_nce, sig_fd)
+cls_B <- setdiff(sig_nce, sig_fd)
+cls_C <- setdiff(sig_fd, sig_nce)
+cls_D <- setdiff(P, c(cls_A, cls_B, cls_C))
+ordfd <- function(x) x[order(-abs(fd[x, "est"]))]
+cls_A <- ordfd(cls_A); cls_B <- ordfd(cls_B); cls_C <- ordfd(cls_C); cls_D <- ordfd(cls_D)
+
+# 內文用的小工具
+b   <- function(v) f3(fd[v, "est"])
+bp  <- function(v) ptx(fd[v, "p"])
+g   <- function(v) f3(nce[v, "est"])
+gp  <- function(v) ptx(nce[v, "p"])
+fd_sig_word  <- function(v) if (fd[v, "p"] < .05) "達顯著" else "未達顯著"
+dir_word     <- function(v) if (nce[v, "est"] > 0) "偏向正向" else "偏向負向"
+fmi_rng <- range(fd[, "fmi"])
+
+# ---------- 補值份數敏感度分析：只用前 5 份補值 ----------
+m5 <- 5
+fd5  <- pool_fit(fits_fd[1:m5], c(P, "gender男", "(Intercept)"))   # FD：取前 5 份的模型
+nce5 <- t(sapply(P, function(x) {
+  f    <- reformulate(c(w1(x), w2(x), "gender"), response = w1(Y))
+  fits <- lapply(dat_list[1:m5], function(dat) lm(f, data = cbind(dat, gender = gender)))
+  pool_fit(fits, w2(x))[1, ]
+}))
+fd_flip    <- P[(fd[P, "p"] < .05) != (fd5[P, "p"] < .05)]          # 顯著性改變的變數
+nce_flip   <- P[(nce[, "p"] < .05) != (nce5[, "p"] < .05)]
+max_dbeta  <- max(abs(fd[P, "est"] - fd5[P, "est"]))                # 估計值最大差異
+max_dgamma <- max(abs(nce[, "est"] - nce5[, "est"]))
+```
+
+# 3. 探索性資料分析 {#sec-eda}
+
+```{r}
+#| label: eda-setup
+library(readr)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(patchwork)
+library(scales)
+library(knitr)
+
+# 用 ragg 繪圖,可直接使用系統上的中文字型
+if (requireNamespace("ragg", quietly = TRUE)) knitr::opts_chunk$set(dev = "ragg_png", dpi = 150)
+
+# ---- 中文字型:依序找系統上有的字型 ----
+cands <- c("Microsoft JhengHei", "PingFang TC", "Heiti TC", "Noto Sans CJK TC",
+           "Noto Sans TC", "Source Han Sans TC", "Arial Unicode MS")
+FONT <- ""
+if (requireNamespace("systemfonts", quietly = TRUE)) {
+  hit <- cands[cands %in% unique(systemfonts::system_fonts()$family)]
+  if (length(hit) > 0) FONT <- hit[1]
+}
+
+# ---- 配色:國七 = 藍、國八 = 橘,全篇一致 ----
+C_W1 <- "#257de0"; C_W2 <- "#f47230"; C_F <- "#ee7fac"; C_M <- "#00b894"
+INK <- "#191919"; INK2 <- "#666666"
+DIV <- c("#1b64be", "#f2f2f2", "#dc3c3d")
+WAVE_COL <- c("國七" = C_W1, "國八" = C_W2)
+
+eda_old_theme <- theme_set(
+  theme_minimal(base_size = 11, base_family = FONT) +
+    theme(plot.title = element_text(face = "bold", size = 11, colour = INK),
+          axis.text = element_text(colour = INK2),
+          panel.grid.minor = element_blank(),
+          panel.grid.major = element_line(colour = "#e6e6e6", linewidth = 0.3),
+          legend.position = "top", legend.title = element_blank())
+)
+
+# ---- 資料 ----
+eda_df <- read_csv("plan2_panel_w1w2.csv", show_col_types = FALSE)
+
+CONT <- c("internet_addiction", "online_learning_selfreg", "digital_literacy", "online_coping",
+          "online_self", "real_self_esteem", "online_social_comparison", "internet_motivation",
+          "online_time_study", "online_time_leisure", "digital_access_difficulty", "depression")
+BIN  <- c("op_location_search", "op_change_password", "op_password_shared")
+FEAT <- c(CONT, BIN)
+P_ALL <- setdiff(FEAT, "depression")                       # 14 個自變數
+
+ZH <- c(internet_addiction = "網路成癮", online_learning_selfreg = "上網學習自律",
+        digital_literacy = "數位素養", online_coping = "網路因應", online_self = "網路自我",
+        real_self_esteem = "現實自尊", online_social_comparison = "網路社會比較",
+        internet_motivation = "上網動機", online_time_study = "上網時間-學習",
+        online_time_leisure = "上網時間-娛樂社交", digital_access_difficulty = "數位近用困難",
+        depression = "憂鬱", op_location_search = "操作-定位找資訊",
+        op_change_password = "操作-定期換密碼", op_password_shared = "操作-他人知道密碼")
+
+RANGE_LO <- setNames(rep(1, length(FEAT)), FEAT); RANGE_HI <- setNames(rep(4, length(FEAT)), FEAT)
+RANGE_HI["digital_literacy"] <- 5
+RANGE_HI[c("online_time_study", "online_time_leisure")] <- 12
+RANGE_LO["depression"] <- 0
+RANGE_LO[BIN] <- 0; RANGE_HI[BIN] <- 1
+
+# 常用函式
+sp <- function(x, y) cor(x, y, method = "spearman", use = "pairwise.complete.obs")
+delta <- function(f) round(eda_df[[paste0(f, "_w2")]] - eda_df[[paste0(f, "_w1")]], 6)   # 國八 − 國七
+skew <- function(x) { x <- x[!is.na(x)]; n <- length(x); m <- mean(x); s <- sd(x)
+  n / ((n - 1) * (n - 2)) * sum(((x - m) / s)^3) }
+pct <- function(x, d = 0) sprintf(paste0("%.", d, "f%%"), 100 * x)
+
+# 長格式:每位學生 × 特徵 × 波次 一列
+long <- eda_df |>
+  select(nstudent_id, all_of(paste0(rep(FEAT, each = 2), c("_w1", "_w2")))) |>
+  pivot_longer(-nstudent_id, names_to = c("feature", "wave"), names_pattern = "(.*)_(w[12])") |>
+  mutate(wave_zh = factor(if_else(wave == "w1", "國七", "國八"), levels = c("國七", "國八")),
+         feat_zh = factor(ZH[feature], levels = ZH[FEAT]))
+```
+
+```{r}
+#| label: eda-numbers
+# 內文引用的數字,集中在這裡計算
+n_all    <- nrow(eda_df)
+n_school <- n_distinct(eda_df$nschool_id)
+n_class  <- n_distinct(eda_df$school_class_w1)
+n_dup    <- sum(duplicated(eda_df$nstudent_id))
+n_out    <- sum(sapply(FEAT, function(f) sum(c(eda_df[[paste0(f, "_w1")]], eda_df[[paste0(f, "_w2")]]) < RANGE_LO[f] |
+                                               c(eda_df[[paste0(f, "_w1")]], eda_df[[paste0(f, "_w2")]]) > RANGE_HI[f], na.rm = TRUE)))
+miss_rate <- colMeans(is.na(eda_df[paste0(rep(FEAT, each = 2), c("_w1", "_w2"))]))
+n_dontknow9 <- sum(eda_df$literacy_dontknow_n_w1 == 9)
+n_nonet  <- sum(eda_df$no_internet_w1 == 1, na.rm = TRUE)
+
+# 地板 / 天花板
+floor_acc <- mean(c(eda_df$digital_access_difficulty_w1, eda_df$digital_access_difficulty_w2) == 1, na.rm = TRUE)
+ceil_se   <- c(mean(eda_df$real_self_esteem_w1 == 4, na.rm = TRUE), mean(eda_df$real_self_esteem_w2 == 4, na.rm = TRUE))
+leis_low  <- c(mean(eda_df$online_time_leisure_w1 == 1, na.rm = TRUE), mean(eda_df$online_time_leisure_w2 == 1, na.rm = TRUE))
+
+# 憂鬱
+dep2 <- eda_df$depression_w2[!is.na(eda_df$depression_w2)]
+dY   <- delta("depression")
+ok_y <- !is.na(dY)
+both0 <- eda_df$depression_w1 == 0 & eda_df$depression_w2 == 0
+r_dep <- cor(eda_df$depression_w1, eda_df$depression_w2, use = "complete.obs")
+
+# 性別:憂鬱變化量
+dY_f <- dY[ok_y & eda_df$male == 0]; dY_m <- dY[ok_y & eda_df$male == 1]
+sd_pool <- sqrt(((length(dY_f) - 1) * var(dY_f) + (length(dY_m) - 1) * var(dY_m)) / (length(dY_f) + length(dY_m) - 2))
+d_sex <- (mean(dY_m) - mean(dY_f)) / sd_pool
+p_sex <- t.test(dY_m, dY_f)$p.value
+
+# 缺失:直接刪除會損失多少人
+VARS  <- paste0(rep(FEAT, each = 2), c("_w1", "_w2"))
+ana   <- !(eda_df$literacy_dontknow_n_w1 %in% 9)                 # 分析樣本
+n_ana <- sum(ana)
+n_cc  <- sum(ana & complete.cases(eda_df[VARS]))                 # 30 欄全部有填
+n_lost <- n_ana - n_cc
+miss_ana <- colMeans(is.na(eda_df[ana, VARS]))
+n_missvar <- sum(miss_ana > 0)
+
+# 國七憂鬱缺失者 vs 有填者:國八憂鬱
+mdep <- is.na(eda_df$depression_w1[ana])
+dep_m <- tapply(eda_df$depression_w2[ana], mdep, mean, na.rm = TRUE)
+p_mdep <- t.test(eda_df$depression_w2[ana] ~ mdep)$p.value
+```
+
+## 3.1 資料與變數
+
+本研究使用已整理過之降維資料：同一批 `r format(n_all, big.mark = ",")` 位學生於國七（2023，第一波）與國八（2024，第二波）的追蹤資料，來自 `r n_school` 所學校、`r n_class` 個國七班級。每位學生有 15 個特徵，每個特徵在國七、國八各有一個數值，欄位名稱以 `_w1` 結尾者為國七、`_w2` 結尾者為國八。@tbl-vars 列出所有變數。後續分析另排除國七數位素養 9 題全答「不知道」的 `r n_dontknow9` 人，樣本為 `r format(n_all - n_dontknow9, big.mark = ",")` 人；以下除特別註明外，皆描述全部 `r format(n_all, big.mark = ",")` 人。
+
+| 變數 | 欄位名稱 | 題數 | 範圍 | 說明 |
+|:--|:--|:-:|:-:|:--|
+| **背景變項** | | | | |
+| 性別 | `male` | – | 0/1 | 1 = 男、0 = 女 |
+| 學校類型 | `school_type_w2` | – | 1/2 | 1 = 公立、2 = 私立 |
+| 數位發展區 | `digi_level_w2` | – | 4 類 | 學校所在鄉鎮市區的數位發展程度，由高到低為成熟、潛力、起步、萌動區 |
+| 學校、班級 | `nschool_id`、`school_class_w1` | – | – | 學校代碼與國七班級代碼 |
+| 國七卷別 | `form_w1` | – | A/B | 國七問卷分 A、B 卷，數位行為題原本只在 A 卷 |
+| **標記變項** | | | | |
+| 國七不上網 | `no_internet_w1` | – | 0/1 | 1 = 國七平日不上網；這些學生的國七上網時間設為 1 |
+| 「不知道」題數 | `literacy_dontknow_n_w1` | – | 0–9 | 國七數位素養 9 題中答「不知道」的題數 |
+| **特徵**（各有 `_w1`、`_w2` 兩欄） | | | | 分數越高代表： |
+| 網路成癮 | `internet_addiction` | 10 | 1–4 | 網路成癮傾向越高 |
+| 上網學習自律 | `online_learning_selfreg` | 4 | 1–4 | 上網學習時越能自我管理 |
+| 數位素養 | `digital_literacy` | 9 | 1–5 | 資訊安全與創作產製能力越高 |
+| 網路因應 | `online_coping` | 6 | 1–4 | 遇到困難時越常利用網路因應 |
+| 網路自我 | `online_self` | 12 | 1–4 | 越認同網路上的自己、越傾向在網路上呈現不同的自我 |
+| 現實自尊 | `real_self_esteem` | 3 | 1–4 | 對現實生活中的自己越滿意 |
+| 網路社會比較 | `online_social_comparison` | 6 | 1–4 | 越常在網路上和他人比較或參考他人 |
+| 上網動機 | `internet_motivation` | 5 | 1–4 | 越認同上網的各種用處 |
+| 上網時間-學習 | `online_time_study` | 2 | 1–12 | 平日每天上網學習的時間越長 |
+| 上網時間-娛樂社交 | `online_time_leisure` | 4 | 1–12 | 平日每天上網娛樂社交的時間越長 |
+| 數位近用困難 | `digital_access_difficulty` | 2 | 1–4 | 越常覺得 3C 產品或網路費用負擔太重 |
+| 憂鬱 | `depression` | 12 | 0–4 | 過去一到兩週憂鬱症狀越頻繁（主要結果變項） |
+| 電腦操作（3 題） | `op_*` | 各 1 | 0/1 | 是否會用定位服務找資訊、定期換密碼，以及他人是否知道自己的密碼 |
+
+: 變數說明 {#tbl-vars}
+
+有幾點需注意：
+
+- 除電腦操作題外，其餘 12 個特徵都是組成題目的平均（以下稱「量表分數」），只能取有限幾個值（例如現實自尊只有 3 題，只有 10 種可能的分數）；但因為具有順序且間距相等，分析時視為近似連續的變數處理。
+- 兩個上網時間是**時間級距代號**的平均（1 = 沒有、2 = 0.5 小時以內、3 = 0.5–1 小時，之後每 0.5 小時一級，12 = 5 小時以上），不是實際小時數。
+- 部分量表兩波的選項文字略有不同（例如國七「符合」、國八「還算符合」），國七數位素養另有「不知道」選項，比較兩波平均時應留意。
+
+## 3.2 資料概況
+
+### 資料品質與樣本組成
+
+- 學生 ID 重複 `r n_dup` 筆；所有特徵超出量尺範圍的數值共 `r n_out` 筆。
+- 男生占 `r pct(mean(eda_df$male == 1))`，公立學校占 `r pct(mean(eda_df$school_type_w2 == 1))`；數位發展成熟區占 `r pct(mean(eda_df$digi_level_w2 == "數位發展成熟區"))`，萌動區僅 `r sum(eda_df$digi_level_w2 == "數位發展萌動區")` 人且**沒有私立學校**（@fig-sample 右下），兩者的效果無法分開。
+
+```{r}
+#| label: fig-sample
+#| fig-cap: "樣本組成。各長條為人數與比例；右下為數位發展區與學校類型的交叉。"
+#| fig-width: 11
+#| fig-height: 6
+order_digi <- c("成熟區", "潛力區", "起步區", "萌動區")
+bar_one <- function(x, title, lv = NULL) {
+  d <- tibble(x = x) |> count(x) |> mutate(lab = sprintf(" %s (%s)", comma(n), pct(n / sum(n))))
+  d$x <- if (is.null(lv)) reorder(factor(d$x), d$n) else factor(d$x, levels = rev(lv))
+  ggplot(d, aes(n, x)) + geom_col(fill = C_W1, width = 0.6) +
+    geom_text(aes(label = lab), hjust = 0, size = 3, colour = INK2, family = FONT) +
+    scale_x_continuous(expand = expansion(mult = c(0, 0.55))) +
+    labs(title = title, x = NULL, y = NULL) + theme(panel.grid.major.y = element_blank())
+}
+digi <- sub("數位發展", "", eda_df$digi_level_w2)
+p_cross <- tibble(區 = factor(digi, levels = rev(order_digi)),
+                  類型 = if_else(eda_df$school_type_w2 == 1, "公立", "私立")) |>
+  count(區, 類型) |> complete(區, 類型, fill = list(n = 0)) |>
+  ggplot(aes(n, 區, fill = 類型)) + geom_col(width = 0.6) +
+  scale_fill_manual(values = c(公立 = C_W1, 私立 = C_W2)) +
+  labs(title = "數位發展區 × 學校類型", x = "人數", y = NULL) +
+  theme(panel.grid.major.y = element_blank())
+wrap_plots(
+  bar_one(if_else(eda_df$male == 1, "男", "女"), "性別"),
+  bar_one(if_else(eda_df$school_type_w2 == 1, "公立", "私立"), "學校類型"),
+  bar_one(digi, "數位發展區", order_digi),
+  bar_one(eda_df$form_w1, "國七卷別"),
+  bar_one(case_when(eda_df$no_internet_w1 == 1 ~ "不上網", eda_df$no_internet_w1 == 0 ~ "會上網", TRUE ~ "缺失"),
+          "國七平日上網"),
+  p_cross, ncol = 3)
+```
+
+### 缺失
+
+各欄位的缺失比例都不高，最高為 `r pct(max(miss_rate), 1)`，集中在國七憂鬱（`r sum(is.na(eda_df$depression_w1))` 人）與國七數位素養（`r sum(is.na(eda_df$digital_literacy_w1))` 人，其中 `r n_dontknow9` 人是 9 題全答「不知道」）（@fig-missing）。但我們沒有直接刪除缺失的學生，而是以多重插補處理，原因有二：
+
+- **不同學生缺的欄位不同**：在排除 9 題全答「不知道」後的 `r format(n_ana, big.mark = ",")` 人中，30 個特徵欄位有 `r n_missvar` 個有缺失，而全部有填的只有 `r format(n_cc, big.mark = ",")` 人。若刪除任一欄位缺失的學生，會損失 `r n_lost` 人（`r pct(n_lost / n_ana, 1)`），遠多於任何單一欄位的缺失比例（最高 `r pct(max(miss_ana), 1)`），也會連帶丟掉這些學生其他欄位的資訊。
+- **缺失可能與憂鬱有關**：國七憂鬱缺失的學生，國八憂鬱平均為 `r sprintf("%.2f", dep_m["TRUE"])`，高於有填者的 `r sprintf("%.2f", dep_m["FALSE"])`（$p$ = `r sprintf("%.3f", p_mdep)`）。缺失並非完全隨機，直接刪除可能使樣本偏向憂鬱較低的學生；多重插補則能利用其他欄位的資訊補值，降低這種偏誤。
+
+```{r}
+#| label: fig-missing
+#| fig-cap: "各欄位的缺失比例（DataExplorer::plot_missing()，只列出有缺失的欄位）。"
+#| fig-width: 8
+#| fig-height: 7
+DataExplorer::plot_missing(
+  eda_df, missing_only = TRUE,
+  geom_label_args = list(size = 2.5, label.padding = unit(0.1, "lines")),
+  ggtheme = theme_minimal(base_family = FONT),
+  theme_config = list(axis.text.y = element_text(size = 8), legend.position = "none")
+)
+```
+
+## 3.3 各變數的分布
+
+@fig-dist 為 12 個量表分數兩波的分布，@fig-binary 為三題電腦操作回答「是」的比例。
+
+```{r}
+#| label: fig-dist
+#| fig-cap: "12 個量表分數兩波的分布（核密度估計；因分數取值有限，曲線為平滑後的近似；虛線為平均）。"
+#| fig-width: 12
+#| fig-height: 8
+dens_one <- function(f) {
+  d <- long |> filter(feature == f, !is.na(value))
+  m <- d |> group_by(wave_zh) |> summarise(m = mean(value), .groups = "drop")
+  ggplot(d, aes(value, colour = wave_zh, fill = wave_zh)) +
+    geom_density(bounds = c(RANGE_LO[f], RANGE_HI[f]), adjust = 2, alpha = 0.15, linewidth = 0.7) +
+    geom_vline(data = m, aes(xintercept = m, colour = wave_zh), linetype = "dashed", linewidth = 0.4) +
+    scale_colour_manual(values = WAVE_COL) + scale_fill_manual(values = WAVE_COL) +
+    scale_x_continuous(limits = c(RANGE_LO[f], RANGE_HI[f]),
+                       breaks = if (RANGE_HI[f] == 12) c(1, 4, 8, 12) else waiver()) +
+    labs(title = ZH[[f]], x = NULL, y = NULL) +
+    theme(axis.text.y = element_blank(), panel.grid.major.y = element_blank(),
+          plot.title = element_text(size = 10))
+}
+wrap_plots(lapply(CONT, dens_one), ncol = 4) + plot_layout(guides = "collect") &
+  theme(legend.position = "top")
+```
+
+```{r}
+#| label: fig-binary
+#| fig-cap: "三題電腦操作回答「是」的比例。"
+#| fig-width: 7
+#| fig-height: 2.6
+long |> filter(feature %in% BIN) |>
+  group_by(feat_zh, wave_zh) |> summarise(p = mean(value, na.rm = TRUE), .groups = "drop") |>
+  ggplot(aes(p, reorder(droplevels(feat_zh), p), fill = wave_zh)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_text(aes(label = paste0(" ", pct(p))), position = position_dodge(width = 0.8),
+            hjust = 0, size = 3, colour = INK2, family = FONT) +
+  scale_fill_manual(values = WAVE_COL) +
+  scale_x_continuous(labels = percent, limits = c(0, 1)) +
+  labs(x = NULL, y = NULL) + theme(panel.grid.major.y = element_blank())
+```
+
+- 憂鬱與兩個上網時間明顯右偏：多數學生分數偏低，少數學生分數特別高。
+- 數位近用困難約 `r pct(floor_acc)` 的學生落在最低分（地板效應），現實自尊有 `r pct(min(ceil_se))`–`r pct(max(ceil_se))` 落在最高分（天花板效應）；這些學生的分數已無法再往下或往上，兩波較容易維持不變。
+- 國七娛樂上網時間落在最低值 1 的比例（`r pct(leis_low[1])`）明顯高於國八（`r pct(leis_low[2])`），主要來自國七平日不上網、被設為 1 的學生（見[子群體](#sec-sub)一節）。
+- 多數量表兩波的分布形狀相近，平均變化很小。
+
+## 3.4 特徵之間的相關與學校聚集
+
+```{r}
+#| label: corr-calc
+spm <- function(M) { c <- cor(M, method = "spearman", use = "pairwise.complete.obs"); dimnames(c) <- list(ZH[FEAT], ZH[FEAT]); c }
+c_w2 <- spm(eda_df[paste0(FEAT, "_w2")])
+c_d  <- spm(sapply(FEAT, delta))
+top_pair <- function(M, vars) {                       # 只看 14 個自變數之間
+  M <- M[ZH[vars], ZH[vars]]; iu <- which(upper.tri(M), arr.ind = TRUE); k <- which.max(abs(M[iu]))
+  list(a = rownames(M)[iu[k, 1]], b = colnames(M)[iu[k, 2]], r = M[iu][k])
+}
+tp_w2 <- top_pair(c_w2, P_ALL); tp_d <- top_pair(c_d, P_ALL)
+```
+
+@fig-corr 為 15 個特徵兩兩之間的 Spearman 相關：左下三角為國八的分數，右上三角為兩波的變化量（國八 − 國七）；FD 模型是以各特徵的變化量一起估計，因此右上三角才是與 FD 共線性直接相關的部分。
+
+- 14 個自變數之間，國八分數的相關最高為`r tp_w2$a`與`r tp_w2$b`（ρ = `r sprintf("%.2f", tp_w2$r)`），變化量的相關最高為`r tp_d$a`與`r tp_d$b`（ρ = `r sprintf("%.2f", tp_d$r)`），皆屬中等以下，沒有共線性問題。
+- 相關較高的幾組都集中在網路成癮、網路自我與網路社會比較之間，三者都與網路上的自我呈現有關。
+- 變化量之間的相關（右上）整體低於分數之間的相關（左下），因為變化量去除了學生之間穩定的差異，也較受測量誤差影響。
+
+```{r}
+#| label: fig-corr
+#| fig-cap: "15 個特徵之間的 Spearman 相關。左下三角為國八分數；右上三角為兩波變化量（國八 − 國七）。"
+#| fig-width: 9
+#| fig-height: 8.5
+heat2 <- function(lower, upper) {
+  lv <- rownames(lower); n <- length(lv)
+  d <- expand.grid(A = seq_len(n), B = seq_len(n)) |>
+    filter(A != B) |>
+    mutate(rho = if_else(A > B, lower[cbind(A, B)], upper[cbind(A, B)]),
+           A = factor(lv[A], levels = lv), B = factor(lv[B], levels = lv))
+  ggplot(d, aes(B, A, fill = rho)) +
+    geom_tile(colour = "white", linewidth = 0.6) +
+    geom_text(aes(label = sprintf("%.2f", rho)), size = 2.6, family = FONT, colour = INK) +
+    annotate("tile", x = lv, y = lv, fill = "#d9d9d9", colour = "white") +   # 對角線
+    scale_fill_gradient2(low = DIV[1], mid = DIV[2], high = DIV[3], limits = c(-0.6, 0.6),
+                         oob = squish, name = "Spearman ρ") +
+    scale_x_discrete(position = "top") + scale_y_discrete(limits = rev) +
+    coord_fixed(expand = FALSE) +
+    labs(x = NULL, y = NULL, caption = "左下：國八分數　右上：兩波變化量") +
+    theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5, size = 9),
+          axis.text.y = element_text(size = 9), panel.grid.major = element_blank(),
+          plot.caption = element_text(hjust = 0, size = 10, colour = INK2),
+          legend.position = "right", legend.title = element_text(size = 9))
+}
+heat2(c_w2, c_d)
+```
+
+```{r}
+#| label: icc-calc
+icc1 <- function(y, g) {
+  ok <- !is.na(y); y <- y[ok]; g <- g[ok]
+  k <- table(g); N <- length(y); J <- length(k)
+  n0 <- (N - sum(k^2) / N) / (J - 1)
+  gm <- tapply(y, g, mean)
+  msb <- sum(k * (gm - mean(y))^2) / (J - 1)
+  msw <- sum((y - gm[as.character(g)])^2) / (N - J)
+  (msb - msw) / (msb + (n0 - 1) * msw)
+}
+icc <- tibble(特徵 = ZH[CONT],
+              國七 = sapply(CONT, function(f) icc1(eda_df[[paste0(f, "_w1")]], eda_df$nschool_id)),
+              國八 = sapply(CONT, function(f) icc1(eda_df[[paste0(f, "_w2")]], eda_df$nschool_id))) |>
+  arrange(desc(國八))
+k_sch <- table(eda_df$nschool_id); n_bar <- mean(k_sch)
+deff_dep <- 1 + (n_bar - 1) * icc$國八[icc$特徵 == "憂鬱"]
+```
+
+學校層級的組內相關（ICC）為各特徵的總變異中，來自學校之間差異的比例（@tbl-icc）：憂鬱僅 `r sprintf("%.3f", icc$國八[icc$特徵 == "憂鬱"])`（國八），最高為娛樂上網時間 `r sprintf("%.3f", max(icc$國八))`。ICC 雖小，但每校平均約 `r round(n_bar)` 人，設計效應約 `r sprintf("%.2f", deff_dep)`；若忽略學校叢集，標準誤會被低估，因此分析以學校叢集穩健標準誤處理。
+
+```{r}
+#| label: tbl-icc
+#| tbl-cap: "各量表分數的學校層級 ICC。"
+kable(icc, digits = 3)
+```
+
+## 3.5 憂鬱的分布與兩波變化
+
+憂鬱本身高度右偏（@fig-dist 右下）：`r pct(mean(dep2 == 0))` 的學生 12 題全答「完全沒有」（0 分），平均 1 分以上約 `r pct(mean(dep2 >= 1))`、2 分以上約 `r pct(mean(dep2 >= 2))`。但 FD 分析的結果變數是每位學生的憂鬱變化量（國八 − 國七），其分布如 @fig-dchg。
+
+```{r}
+#| label: fig-dchg
+#| fig-cap: "憂鬱的兩波變化量（國八 − 國七），每 0.25 分一格；中間一格為變化在 ±0.125 分以內者。橫軸僅顯示 −3 至 3。"
+#| fig-width: 7
+#| fig-height: 4
+dchg <- tibble(d = dY[ok_y])
+txt_chg <- sprintf("n = %s\n平均 %+.2f\n完全沒變：%.0f%%\n上升 0.5 分以上：%.0f%%\n下降 0.5 分以上：%.0f%%",
+                   comma(nrow(dchg)), mean(dchg$d), 100 * mean(dchg$d == 0),
+                   100 * mean(dchg$d >= 0.5), 100 * mean(dchg$d <= -0.5))
+ggplot(dchg, aes(d)) +
+  geom_histogram(aes(y = after_stat(count / sum(count))), binwidth = 0.25, center = 0,
+                 fill = "#5b7a99", colour = "white", linewidth = 0.3) +
+  geom_vline(xintercept = 0, colour = INK2, linewidth = 0.3, linetype = "dashed") +
+  annotate("text", x = 3, y = Inf, label = txt_chg, hjust = 1, vjust = 1.3, size = 3,
+           colour = INK2, family = FONT) +
+  scale_x_continuous(breaks = -3:3) +
+  scale_y_continuous(labels = percent_format(accuracy = 1), expand = expansion(mult = c(0, 0.05))) +
+  coord_cartesian(xlim = c(-3, 3)) +
+  labs(x = "變化量（分）", y = "比例") +
+  theme(panel.grid.major.x = element_blank())
+```
+
+- **變化量接近對稱**：雖然憂鬱本身高度右偏，變化量卻以 0 為中心、左右大致對稱（偏態 `r sprintf("%.2f", skew(dY))`），因此以變化量為結果的 FD 分析不受右偏影響。
+- **平均穩定、個人有變動**：兩波平均只增加 `r sprintf("%.2f", mean(dY, na.rm = TRUE))`，是因為上升（`r pct(mean(dY > 0, na.rm = TRUE))`）與下降（`r pct(mean(dY < 0, na.rm = TRUE))`）的學生互相抵消。多數學生的變化不到 0.5 分，但 `r pct(mean(dY != 0, na.rm = TRUE))` 的學生兩波分數不同；完全沒變的 `r pct(mean(dY == 0, na.rm = TRUE))` 中，`r pct(mean(both0[ok_y & dY == 0], na.rm = TRUE))` 是兩波皆為 0 分者。由於憂鬱分數本身集中在 0–1 分（標準差 `r sprintf("%.2f", sd(dep2))`），0.5 分的變化約為 `r sprintf("%.1f", 0.5 / sd(dep2))` 個標準差，並不算小。兩波相關為 `r sprintf("%.2f", r_dep)`。個人層級的變化量有高有低，是 FD 得以估計效應的前提。
+
+```{r}
+#| label: nochg-calc
+nochg <- tibble(特徵 = ZH[FEAT], 類型 = if_else(FEAT %in% BIN, "是非題", "量表分數"),
+                沒變比例 = sapply(FEAT, function(f) mean(delta(f) == 0, na.rm = TRUE))) |>
+  arrange(desc(沒變比例))
+op_rng <- range(nochg$沒變比例[nochg$類型 == "是非題"])
+```
+
+- 相較之下，三題電腦操作有 `r pct(op_rng[1])`–`r pct(op_rng[2])` 的學生兩波答案完全相同（@tbl-nochg），能提供 FD 估計的變化很少，與其在 FD 中皆未達顯著一致；但它們只有 0/1 兩個值，本來就比量表分數容易維持不變。
+
+```{r}
+#| label: tbl-nochg
+#| tbl-cap: "各特徵兩波答案完全相同（變化量為 0）的學生比例。"
+nochg |> mutate(沒變比例 = pct(沒變比例, 1)) |> kable(align = "llr")
+```
+
+## 3.6 特徵與憂鬱的關係
+
+```{r}
+#| label: fig-corrdep
+#| fig-cap: "各特徵與憂鬱的 Spearman 相關。藍點、橘點分別為國七、國八同一年的相關；紫色菱形為國七特徵與一年後國八憂鬱的相關（跨波）。"
+#| fig-width: 8
+#| fig-height: 6
+rd <- tibble(特徵 = ZH[P_ALL],
+             `國七特徵 × 國七憂鬱` = sapply(P_ALL, function(f) sp(eda_df[[paste0(f, "_w1")]], eda_df$depression_w1)),
+             `國八特徵 × 國八憂鬱` = sapply(P_ALL, function(f) sp(eda_df[[paste0(f, "_w2")]], eda_df$depression_w2)),
+             `國七特徵 × 國八憂鬱` = sapply(P_ALL, function(f) sp(eda_df[[paste0(f, "_w1")]], eda_df$depression_w2))) |>
+  arrange(`國八特徵 × 國八憂鬱`)
+rd |> pivot_longer(-特徵, names_to = "type", values_to = "rho") |>
+  mutate(特徵 = factor(特徵, levels = rd$特徵),
+         type = factor(type, levels = c("國七特徵 × 國七憂鬱", "國八特徵 × 國八憂鬱", "國七特徵 × 國八憂鬱"))) |>
+  ggplot(aes(rho, 特徵, colour = type, shape = type)) +
+  geom_vline(xintercept = 0, colour = INK2) +
+  geom_point(size = 2.4, position = position_dodge(width = 0.3)) +
+  scale_colour_manual(values = c(C_W1, C_W2, "#6a4ce2")) + scale_shape_manual(values = c(16, 16, 18)) +
+  labs(x = "Spearman ρ", y = NULL) +
+  theme(panel.grid.major.y = element_blank(), legend.position = "bottom")
+```
+
+```{r}
+#| label: corrdep-num
+r2 <- setNames(rd$`國八特徵 × 國八憂鬱`, rd$特徵)
+r1 <- setNames(rd$`國七特徵 × 國七憂鬱`, rd$特徵)
+rng <- function(f) sprintf("%.2f 至 %.2f", min(r1[f], r2[f]), max(r1[f], r2[f]))
+```
+
+@fig-corrdep 為各特徵與憂鬱的相關；因憂鬱分布高度右偏，採用不受極端值影響的 Spearman 相關。
+
+- 相關最強的是**網路成癮**（ρ ≈ `r rng("網路成癮")`）與**現實自尊**（ρ ≈ `r rng("現實自尊")`），其次為網路自我、網路社會比較與娛樂上網時間；數位素養、上網動機、學習上網時間與電腦操作題幾乎無關。
+- 藍點與橘點幾乎重疊，表示各特徵與憂鬱的關係在兩年間相當穩定；紫色菱形大多較靠近 0，表示相隔一年後關聯變弱。
+- 這三種相關比較的都是「不同學生之間」的差異；跨波相關雖有時間先後，仍可能來自學生之間穩定的差異，不能視為因果證據，這正是 NCE 所檢驗的問題。
+
+為檢查這些關係是否為線性，@fig-shape 將學生依特徵的分位數分成約 6 組，畫出各組的國八憂鬱平均，三個特徵分別代表三種形狀；@fig-shape2 為其餘 8 個量表分數。
+
+```{r}
+#| label: fig-shape
+#| fig-cap: "依特徵分位數分組的國八憂鬱平均（誤差棒為 95% 信賴區間）。三個特徵分別代表單調遞增、J 形與 L 形三種關係。"
+#| fig-width: 11
+#| fig-height: 3.8
+binned <- function(f, title, q = 6) {
+  d <- tibble(x = eda_df[[paste0(f, "_w2")]], y = eda_df$depression_w2) |> na.omit()
+  br <- unique(quantile(d$x, probs = seq(0, 1, length.out = q + 1)))
+  d$g <- cut(d$x, br, include.lowest = TRUE)
+  s <- d |> group_by(g) |> summarise(xm = mean(x), m = mean(y), se = sd(y) / sqrt(n()))
+    ggplot(s, aes(xm, m)) +
+    geom_errorbar(aes(ymin = m - 1.96 * se, ymax = m + 1.96 * se), width = 0, colour = C_W2, linewidth = 0.8) +
+    geom_line(colour = C_W2, linewidth = 0.9) + geom_point(colour = C_W2, size = 2.4) +
+    coord_cartesian(ylim = c(0.25, 1.35)) +
+    labs(title = title, x = "特徵分組平均", y = "國八憂鬱平均")
+}
+binned("internet_addiction", "(a) 網路成癮：單調遞增") +
+  binned("online_time_leisure", "(b) 娛樂上網時間：J 形") +
+  binned("real_self_esteem", "(c) 現實自尊：L 形")
+```
+
+```{r}
+#| label: fig-shape2
+#| fig-cap: "其餘 8 個量表分數依分位數分組的國八憂鬱平均（誤差棒為 95% 信賴區間；縱軸範圍與上圖相同）。數位近用困難因多數學生集中在最低分，只能分成 3 組。"
+#| fig-width: 11
+#| fig-height: 5.5
+REST <- setdiff(CONT, c("internet_addiction", "online_time_leisure", "real_self_esteem", "depression"))
+wrap_plots(lapply(REST, function(f) binned(f, ZH[[f]]) + labs(x = NULL, y = NULL)), ncol = 4)
+```
+
+- 網路成癮與憂鬱**單調遞增**（@fig-shape a），高分段上升更快；網路自我與網路社會比較也呈相同形狀，其中網路自我最高分組的憂鬱平均最高（@fig-shape2）。
+- 娛樂上網時間呈 **J 形**：中低使用量者憂鬱最低，很少上網者略高，使用最多者明顯升高；但 FD 未偵測到其效應。
+- 現實自尊呈 **L 形**：低於 3 分時自尊越低、憂鬱越高，3 分以上則趨於平緩；上網學習自律方向相同，但幅度小很多。
+- 網路因應與數位近用困難在前段大致持平，到最高分組才明顯升高。
+- 數位素養、上網動機與學習上網時間各組差異都不大，與它們和憂鬱的相關接近 0 一致。
+
+## 3.7 子群體 {#sec-sub}
+
+```{r}
+#| label: nonet-calc
+paired_dz <- function(d, f) {
+  x <- round(d[[paste0(f, "_w2")]] - d[[paste0(f, "_w1")]], 6); x <- x[!is.na(x)]
+  c(n = length(x), 變化 = mean(x), dz = mean(x) / sd(x))
+}
+grp <- list("全部學生" = eda_df, "排除國七不上網" = filter(eda_df, no_internet_w1 == 0))
+tdz <- expand_grid(f = c("online_time_leisure", "online_time_study"), g = names(grp)) |>
+  rowwise() |> mutate(r = list(paired_dz(grp[[g]], f))) |> ungroup() |>
+  transmute(特徵 = ZH[f], 樣本 = g, n = sapply(r, `[[`, "n"),
+            平均變化 = sapply(r, `[[`, "變化"), dz = sapply(r, `[[`, "dz"))
+dz_of <- function(f, g) sprintf("%.2f", tdz$dz[tdz$特徵 == ZH[[f]] & tdz$樣本 == g])
+```
+
+```{r}
+#| label: fig-sub
+#| fig-cap: "（a）娛樂上網時間的兩波平均，依國七是否上網分組；（b）憂鬱的兩波平均，依性別分組。誤差棒皆為 95% 信賴區間。"
+#| fig-width: 10
+#| fig-height: 4
+p_nonet <- eda_df |> filter(!is.na(no_internet_w1)) |>
+  mutate(組 = if_else(no_internet_w1 == 1, sprintf("國七不上網（%d 人）", n_nonet), "國七會上網")) |>
+  pivot_longer(c(online_time_leisure_w1, online_time_leisure_w2), names_to = "w", values_to = "t") |>
+  filter(!is.na(t)) |>
+  mutate(波次 = if_else(w == "online_time_leisure_w1", "國七", "國八")) |>
+  group_by(組, 波次) |> summarise(m = mean(t), se = sd(t) / sqrt(n()), .groups = "drop") |>
+  ggplot(aes(波次, m, colour = 組, group = 組)) +
+  geom_errorbar(aes(ymin = m - 1.96 * se, ymax = m + 1.96 * se), width = 0.05) +
+  geom_line(linewidth = 0.9) + geom_point(size = 3) +
+  scale_colour_manual(values = c("#6a4ce2", INK2)) +
+  labs(title = "(a) 娛樂上網時間", x = NULL, y = "級距代號平均")
+sx <- eda_df |>
+  pivot_longer(c(depression_w1, depression_w2), names_to = "w", values_to = "dep") |>
+  filter(!is.na(dep)) |>
+  mutate(波次 = if_else(w == "depression_w1", "國七", "國八"), 性別 = if_else(male == 1, "男", "女")) |>
+  group_by(性別, 波次) |> summarise(m = mean(dep), se = sd(dep) / sqrt(n()), .groups = "drop")
+p_gender <- ggplot(sx, aes(波次, m, colour = 性別, group = 性別)) +
+  geom_errorbar(aes(ymin = m - 1.96 * se, ymax = m + 1.96 * se), width = 0.05) +
+  geom_line(linewidth = 0.9) + geom_point(size = 3) +
+  scale_colour_manual(values = c(女 = C_F, 男 = C_M)) +
+  labs(title = "(b) 憂鬱", x = NULL, y = "憂鬱平均")
+p_nonet + p_gender
+```
+
+- **國七不上網的 `r n_nonet` 人**：國七上網時間全被設為最低值 1（因此該點沒有誤差棒），到國八已接近其他學生（@fig-sub a），因此放大了全體「上網時間增加」的幅度。排除他們之後，兩波變化的效果量（配對 $d_z$）在娛樂時間從 `r dz_of("online_time_leisure", "全部學生")` 降為 `r dz_of("online_time_leisure", "排除國七不上網")`，學習時間從 `r dz_of("online_time_study", "全部學生")` 降為 `r dz_of("online_time_study", "排除國七不上網")`（@tbl-nonet）。
+- **性別**：女生兩波的憂鬱都較高（@fig-sub b），但男女的憂鬱變化量差異很小（$d$ = `r sprintf("%.2f", d_sex)`，$p$ = `r sprintf("%.2f", p_sex)`），與 FD 中性別效應不顯著一致。
+
+```{r}
+#| label: tbl-nonet
+#| tbl-cap: "上網時間的兩波變化：全部學生與排除國七不上網者。$d_z$ = 平均變化 ÷ 變化量標準差。"
+kable(tdz, digits = 3, format.args = list(big.mark = ","))
+```
+
+## 3.8 與分析結果的呼應
+
+1. **變化量的分布**：憂鬱本身高度右偏，但兩波變化量接近對稱，適合以 FD 分析變化量。
+2. **共線性與巢狀結構**：自變數之間（不論分數或變化量）相關皆屬中等以下（@fig-corr）；學校 ICC 低（@tbl-icc），分析仍以學校叢集穩健標準誤處理。
+3. **同波相關不等於因果**：同波相關最強的網路成癮、現實自尊與網路自我，在 FD 中也是效應最大的三個；但 NCE 顯示三者的單一波關聯都含有穩定特質造成的混淆，因此 EDA 中的相關不宜直接解讀為因果效應。
+4. **娛樂上網時間**：同波相關不低且呈 J 形，但 FD 未偵測到效應、NCE 偵測到混淆，顯示其同波關聯主要來自學生之間的穩定差異。
+5. **缺失與補值**：各欄位缺失皆低於 5%，但直接刪除會損失約一成學生，且缺失並非完全隨機，因此採用多重插補；FD 各係數的 FMI 僅 0.02–0.08，補值對結果的影響有限。
+6. **國七不上網者**：`r n_nonet` 人的國七上網時間被設為 1，會扭曲其上網時間的變化量，上網時間的結果宜以排除他們的敏感度分析確認。
+
+```{r}
+#| label: eda-end
+theme_set(eda_old_theme)   # 還原 ggplot 主題，避免影響後面組員的圖
+```
+
+
+
+# 4 方法與工具使用 (Methods and Tools Used)
+
+## 4.1 研究問題與分析架構
+
+EDA 顯示，網路成癮、現實自尊、網路自我等特徵與憂鬱在同一時間點有明顯相關。但這類相關來自「不同學生之間」的比較：若某些學生天生氣質較敏感、家庭支持較少，他們可能同時較容易網路成癮、也較容易憂鬱，此時觀察到的相關並不代表網路成癮導致憂鬱。這類同時影響自變數與憂鬱、但沒有被測量到的因素，稱為**未觀測混淆因子**（unmeasured confounder）。
+
+本研究利用兩波追蹤資料，以兩種方法處理這個問題：
+
+1. **First difference（FD）**：把同一名學生國八與國七的資料相減，以「同一個人自己的變化」估計效應，消去不隨時間改變的未觀測混淆因子 $U$。
+2. **Negative control exposure（NCE）**：國八的行為不可能回頭影響國七的憂鬱，若控制國七的值後，國八的自變數仍與國七的憂鬱相關，這個關聯只能來自未觀測混淆因子 $U$。由於 FD 假設第 $k$ 個自變數對憂鬱的效應 $\beta_k$ 在兩波相同，以單一波資料估計的正是同一個效應 $\beta_k$；NCE 藉此檢驗：若不做差分、直接以單一波資料估計效應 $\beta_k$，是否會受到未觀測混淆因子 $U$ 混淆，作為採用 FD 的實證依據。
+
+兩種方法使用同一批補值資料、同一套標準化與標準誤計算方式，因此 FD 的效應與 NCE 的係數單位相同（皆為標準差），可將同一個自變數的兩項結果並列比較。整體流程為：排除特定樣本 $\rightarrow$ 國七、國八分開以 multiple imputation 補值（各欄位以 predictive mean matching 補值），各產生 20 份完整資料 $\rightarrow$ 標準化 $\rightarrow$ 在每一份補值資料上分別配適 FD 與 NCE $\rightarrow$ 以 Rubin's rules 將 20 份資料的估計值與標準誤合併為單一結果。
+
+## 4.2 樣本與變數
+
+分析資料為 EDA 所使用的降維資料（`r format(n_all, big.mark = ",")` 人）。其中 `r n_dk` 人國七數位素養 9 題全部回答「不知道」（`literacy_dontknow_n_w1` = 9），這些學生的國七數位素養沒有分數。由於缺失的原因是學生本身不了解這些題目，而不是隨機漏答，不適合當作一般缺失值補值，故予以排除。最終樣本為 **`r format(N, big.mark = ",")` 人**，分布於 **`r G` 所學校**。
+
+**結果變數**為憂鬱（12 題平均，0–4 分）。**自變數**為憂鬱以外的 14 個特徵：網路成癮、上網學習自律、數位素養、網路因應、網路自我、現實自尊、網路社會比較、上網動機、上網時間（學習、娛樂社交）、數位近用困難，以及三題電腦操作（定位找資訊、定期換密碼、他人知我密碼）。14 個特徵全部放入，不事先排除。
+
+另外，本研究在差分後的 FD 模型中放入**性別**（男 = 1）作為控制變項。性別不隨時間改變，若不另外放入，在兩波相減時會被消去；放入後可容許男女在一年間有不同的憂鬱變化趨勢，避免可能的性別差異混入其他自變數的效應估計中。EDA 顯示女生兩波的憂鬱皆較高，但未控制其他自變數時，男女的憂鬱變化量差異很小；控制自變數的變化後是否仍是如此，則由 FD 模型中的性別係數檢驗。
+
+表 4.1 為各變數兩波的平均、缺失數與 test-retest correlation，即同一變數國七分數與國八分數之間的相關係數。
+
+```{r}
+#| label: tbl-desc
+#| tbl-cap: "表 4.1　各變數的兩波平均、缺失數與 test-retest correlation（平均與缺失數為觀察值）"
+# 觀察值：只用兩波皆有觀察值的學生
+tr <- sapply(V, function(v) cor(raw[[w1(v)]], raw[[w2(v)]], use = "complete.obs"))
+# 補值後：20 份各算一次，Fisher z 轉換後取平均，再轉回 r
+tr_imp <- sapply(V, function(v) {
+  z <- sapply(imp_list, function(d) atanh(cor(d[[w1(v)]], d[[w2(v)]])))
+  tanh(mean(z))
+})
+desc <- data.frame(
+  變數 = lab[V],
+  國七平均 = f2(sapply(V, function(v) mean(raw[[w1(v)]], na.rm = TRUE))),
+  國八平均 = f2(sapply(V, function(v) mean(raw[[w2(v)]], na.rm = TRUE))),
+  國七缺失 = miss1, 國八缺失 = miss2,
+  `r（觀察值）` = f2(tr),
+  `r（補值後）` = f2(tr_imp),
+  check.names = FALSE, row.names = NULL)
+save_csv(desc, "table_desc.csv")
+knitr::kable(desc, align = c("l", rep("c", 6)))
+```
+
+以某一變數為例，令 $X_{i1}$、$X_{i2}$ 分別為學生 $i$ 在國七、國八的分數，$\bar{X}_1$、$\bar{X}_2$ 為該變數國七、國八的樣本平均，$n$ 為兩波皆有觀察值的學生人數，則 test-retest correlation $r$ 為兩波分數的 Pearson 相關係數：
+
+$$
+r = \frac{\sum_{i=1}^{n} (X_{i1} - \bar{X}_1)(X_{i2} - \bar{X}_2)}
+         {\sqrt{\sum_{i=1}^{n} (X_{i1} - \bar{X}_1)^2}\,\sqrt{\sum_{i=1}^{n} (X_{i2} - \bar{X}_2)^2}} .
+$$
+
+$r$ 介於 $-1$ 與 $1$ 之間，越接近 1 表示學生在兩波的相對高低越一致。表 4.1 同時列出兩種計算方式：「觀察值」只使用兩波皆有觀察值的學生；「補值後」則在 20 份補值資料上各計算一次 $r$，經 Fisher $z$ 轉換（$z = \tanh^{-1} r$）後取平均，再轉回相關係數。由於國七、國八分開補值，補值時未使用同一名學生另一波的分數，被補值的學生兩波分數之間的關聯會被削弱，因此補值後的 $r$ 會略低於觀察值。
+
+以觀察值計算，各變數的 test-retest correlation 介於 `r f2(min(tr))` 至 `r f2(max(tr))`，憂鬱為 `r f2(tr["depression"])`；補值後介於 `r f2(min(tr_imp))` 至 `r f2(max(tr_imp))`，憂鬱為 `r f2(tr_imp["depression"])`。兩者皆屬低至中度：學生之間的相對高低在一年間有一定穩定性，但同一名學生前後也有不小的變化。FD 正是利用這些個人自身的變化來估計效應；相關越高代表個人相對位置越穩定、個人內的變化越少，差分後可用的訊號也越弱。
+
+## 4.3 缺失值處理：國七、國八分開補值
+
+各欄位的缺失比例都很低，最多為 `r max_miss_n` 人（約 `r round(100 * max_miss_n / N)`%），但只要任一欄位有缺失就刪除的話，會損失 `r n_anyNA` 人（約 `r round(100 * n_anyNA / N)`%）。為保留樣本並反映補值的不確定性，本研究以 R 套件 `mice` [6] 進行 multiple imputation，設定如下：
+
+- **國七、國八分開補值：**補國七的缺失值時，只使用國七的 15 個變數（14 個自變數與憂鬱）；補國八的缺失值時，只使用國八的 15 個變數。兩波各自補值，使每一波的補值只依據同一時間點測量到的資訊。
+- **輔助變數：**性別與國七卷別（A/B 卷）為不隨時間改變的背景變數，本身沒有缺失，兩波補值時皆放入，只用來幫助預測缺失值。
+- **補值方法：**各欄位以 predictive mean matching（PMM）補值。PMM 先以迴歸預測缺失值，再從預測值最接近的 5 位有觀察值的學生中隨機挑選 1 位，以其實際分數填入，因此補出來的值一定是資料中出現過的值：0/1 的電腦操作題補完仍是 0/1，各量表也不會超出原本的範圍。
+- **設定：**兩波各自產生 $m = 20$ 份補值資料，每份迭代 10 輪，並固定亂數種子以確保結果可重現。第 $j$ 份國七補值與第 $j$ 份國八補值合併，成為第 $j$ 份完整資料（$j = 1, \dots, 20$）。
+- **補值份數的敏感度分析：**另取前 5 份補值資料（即 $m = 5$）重新配適 FD 與 NCE，與 $m = 20$ 的結果比較，確認補值份數是否影響結論（見 5.4 節）。
+
+補值後的檢查如下：補值過程`r if (logged_ok) "沒有" else "有"`變數因共線性被移出補值模型；各變數補完後的範圍`r if (rng_ok) "都" else "並非全部"`和原始量尺一致；補值前（只用觀察值）與補值後的各變數平均差異最大為 `r f3(max_diff)`。
+
+## 4.4 標準化與合併方式
+
+**標準化：**為使不同量尺的變數可以比較，所有變數（含憂鬱）都以**觀察值兩波合併**計算的平均與標準差標準化。令 $X_{it}$ 為學生 $i$ 在第 $t$ 波（$t = 1$ 為國七、$t = 2$ 為國八）某一變數的分數，$\bar{x}$ 與 $s$ 分別為該變數國七、國八觀察值合併後的平均與標準差，則標準化後的分數 $\tilde{X}_{it}$ 為：
+
+$$
+\tilde{X}_{it} = \frac{X_{it} - \bar{x}}{s}.
+$$
+
+標準化所用的平均 $\bar{x}$ 與標準差 $s$ 只以補值前的觀察值計算一次，再套用到國七、國八兩波及 20 份補值資料上；雖然各份補值資料的數值不同，但都以同一把尺標準化，因此兩波相減後的變化量、以及各份資料的估計值皆可直接比較與合併。標準化後，係數的單位為「自變數變動一個標準差時，憂鬱變動幾個標準差」。
+
+**叢集穩健標準誤（cluster-robust standard error）：**一般迴歸的標準誤假設每位學生的誤差彼此獨立。但 TIGPS 以學校為抽樣單位，同校學生處在相同的環境中，誤差可能彼此相關；若忽略這點，標準誤會被低估，容易誤判為顯著。故每個模型的標準誤皆以學校為群集計算，容許同校學生的誤差相關、不同學校之間獨立。
+
+令矩陣 $\mathbf{X}$ 為所有學生自變數所組成的矩陣（每個 row 為一位學生），殘差向量 $\hat{\mathbf{e}}$ 為迴歸殘差，學校數 $G$ 為學校總數（本研究 $G = `r G`$），$\mathbf{X}_g$ 與 $\hat{\mathbf{e}}_g$ 分別為第 $g$ 所學校學生所對應的 row 與殘差，樣本數 $N$ 為學生人數、參數個數 $K$ 為模型中係數的個數（含截距），則係數估計值 $\hat{\boldsymbol{\beta}}$ 的叢集穩健變異數矩陣為：
+
+$$
+\widehat{\mathrm{Var}}_{\text{CR1}}(\hat{\boldsymbol{\beta}})
+= c \,(\mathbf{X}^\top \mathbf{X})^{-1}
+\Big( \sum_{g=1}^{G} \mathbf{X}_g^\top \hat{\mathbf{e}}_g \hat{\mathbf{e}}_g^\top \mathbf{X}_g \Big)
+(\mathbf{X}^\top \mathbf{X})^{-1},
+\qquad
+c = \frac{G}{G-1}\cdot\frac{N-1}{N-K}.
+$$
+
+中間的 $\sum_{g} \mathbf{X}_g^\top \hat{\mathbf{e}}_g \hat{\mathbf{e}}_g^\top \mathbf{X}_g$ 以「學校」為單位加總殘差，容許同一所學校內學生的殘差彼此相關；校正因子 $c$ 則用來修正學校數有限時變異數偏小的問題。各係數的叢集穩健標準誤為此矩陣對角線元素的平方根。
+
+**Rubin's rules [7]：**每一個模型在 20 份補值資料上各配適一次。令補值份數 $m = 20$，第 $j$ 份補值資料（$j = 1, \dots, m$）為 `r format(N, big.mark = ",")` 位學生、無缺失值的資料，各份之間只有被補的值不同。在第 $j$ 份補值資料上配適模型後，某一係數（如 FD 的效應 $\beta_k$）的估計值記為 $\hat{Q}_j$、其估計變異數（叢集穩健標準誤的平方）記為 $\hat{V}_j$，則合併後的估計值 $\bar{Q}$ 與總變異 $T$ 為：
+
+$$
+\bar{Q} = \frac{1}{m}\sum_{j=1}^{m}\hat{Q}_j, \qquad
+T = \bar{V} + \Big(1 + \frac{1}{m}\Big) B,
+$$
+
+其中補值內變異 $\bar{V}$ 與補值間變異 $B$ 分別為：
+
+$$
+\bar{V} = \frac{1}{m}\sum_{j=1}^{m}\hat{V}_j, \qquad
+B = \frac{1}{m-1}\sum_{j=1}^{m}\big(\hat{Q}_j - \bar{Q}\big)^2 .
+$$
+
+合併估計值 $\bar{Q}$ 為 20 個估計值的平均，$\sqrt{T}$ 為其標準誤。補值內變異 $\bar{V}$ 是一般的抽樣變異；補值間變異 $B$ 是不同補值結果之間的差異，代表補值帶來的不確定性。總變異 $T$ 同時包含兩者，因此以 $\sqrt{T}$ 做檢定時，補值的不確定性也被納入考量。另外報告 fraction of missing information（FMI）：
+
+$$
+\text{FMI} = \frac{(1 + 1/m)\,B}{T},
+$$
+
+代表總變異 $T$ 中來自補值的比例；FMI 越接近 0，表示結果越不受補值影響。
+
+**多重比較：**每次檢定以 0.05 為顯著水準，代表在變數實際沒有效應時，仍有 5% 的機率誤判為顯著。FD 與 NCE 各對 14 個自變數做檢定，若 14 個檢定彼此獨立，至少誤判一次的機率約為 $1 - 0.95^{14} \approx 0.51$，即使所有變數都沒有效應，也可能僅因偶然而出現顯著結果。為此另以 Holm 法 [8] 校正 $p$ 值，將整組檢定中至少誤判一次的機率（family-wise error rate）控制在 0.05 以下。
+
+令檢定個數 $K = 14$，將 14 個 $p$ 值由小到大排序為 $p_{(1)} \le p_{(2)} \le \cdots \le p_{(K)}$，其中 $p_{(r)}$ 為第 $r$ 小的 $p$ 值（$r = 1, \dots, K$）。第 $r$ 小的 $p$ 值經 Holm 法校正後的 $p$ 值 $\tilde{p}_{(r)}$ 為：
+
+$$
+\tilde{p}_{(r)} = \min\Big\{1,\ \max_{l = 1, \dots, r}\big[(K - l + 1)\, p_{(l)}\big]\Big\},
+$$
+
+其中 $l$ 為排序位置的索引，取遍第 1 小到第 $r$ 小的 $p$ 值。即最小的 $p$ 值乘以 14、第二小的乘以 13，依此類推；取第 1 到第 $r$ 小之中的最大值，是為了確保校正後的 $p$ 值仍維持原本的大小順序，並以 1 為上限。相較於將所有 $p$ 值都乘以 14 的 Bonferroni 法，Holm 法同樣能控制整組誤判機率，但較不保守。本研究主要以未校正的 $p < 0.05$ 判讀，Holm 校正後的 $p$ 值作為參考，用以判斷哪些結果在考慮多重比較後仍然穩健。
+
+## 4.5 First difference 模型
+
+First difference（FD）是追蹤資料分析中處理不隨時間改變之未觀測混淆因子的常用方法，將同一個體在兩個時間點的資料相減，以個體自身的變化估計效應 [9]。令憂鬱分數 $Y_{it}$ 為學生 $i$ 在第 $t$ 波（$t = 1$ 為國七、$t = 2$ 為國八）的憂鬱，自變數 $X_{ikt}$ 為學生 $i$ 在第 $t$ 波第 $k$ 個自變數的分數（$k = 1, \dots, 14$），未觀測混淆因子 $U_i$ 為學生 $i$ 不隨時間改變、但沒有被測量到的特質。本研究假設個人特質、家庭社經背景與就讀學校等因素在一年間大致不變，並將其歸入未觀測混淆因子 $U_i$。兩波的模型為：
+
+$$
+Y_{it} = \alpha_t + \sum_{k=1}^{14} \beta_k X_{ikt} + U_i + \varepsilon_{it}, \qquad t = 1, 2,
+$$
+
+其中時間效應 $\alpha_t$ 為第 $t$ 波所有學生共同的憂鬱水準，效應 $\beta_k$ 為第 $k$ 個自變數對憂鬱的效應，誤差項 $\varepsilon_{it}$ 為學生 $i$ 在第 $t$ 波無法由上述各項解釋的部分。
+
+將國八減去國七，並以 $\Delta$ 表示兩波的差（國八 $-$ 國七）：
+
+$$
+\underbrace{Y_{i2} - Y_{i1}}_{\Delta Y_i}
+= \underbrace{(\alpha_2 - \alpha_1)}_{\alpha}
++ \sum_{k=1}^{14} \beta_k \underbrace{(X_{ik2} - X_{ik1})}_{\Delta X_{ik}}
++ \underbrace{(U_i - U_i)}_{=\,0}
++ \underbrace{(\varepsilon_{i2} - \varepsilon_{i1})}_{\Delta\varepsilon_i}.
+$$
+
+性別不隨時間改變，若放在第 $t$ 波的模型中，會和未觀測混淆因子 $U_i$ 一樣在相減時被消去。為容許男女有不同的憂鬱變化趨勢，在差分後的模型中加入性別，實際估計的 FD 模型為：
+
+$$
+\Delta Y_i = \alpha + \sum_{k=1}^{14} \beta_k \Delta X_{ik} + \eta \cdot gender_i + \Delta \varepsilon_i ,
+$$
+
+其中憂鬱變化量 $\Delta Y_i$ 與自變數變化量 $\Delta X_{ik}$ 分別為學生 $i$ 的憂鬱與第 $k$ 個自變數在兩波之間的變化，性別 $gender_i$ 為學生 $i$ 的性別（男 = 1，女 = 0），性別係數 $\eta$ 為男女憂鬱變化量的差異。
+
+各項的意義如下：
+
+- **未觀測混淆因子 $U_i$ 被消去：**不論未觀測混淆因子 $U_i$ 是什麼、與自變數多相關，只要它在兩波相同，相減後就完全消失，不需要測量到這些混淆因子，也能排除它們的影響。
+- **效應 $\beta_k$：**在其他 13 個自變數的變化量維持不變的情況下，同一名學生第 $k$ 個自變數的變化量每多一個標準差，其憂鬱的變化量平均多 $\beta_k$ 個標準差。此處假設效應 $\beta_k$ 在兩波相同。
+- **性別係數 $\eta$：**在 14 個自變數的變化量維持不變的情況下，男生相對於女生，一年間憂鬱變化量平均多 $\eta$ 個標準差。
+- **截距 $\alpha$：**$\alpha = \alpha_2 - \alpha_1$，為女生（參考組）且 14 個自變數都沒有變動時，憂鬱在一年間的變化量，可視為整體的時間趨勢。
+
+## 4.6 Negative control exposure
+
+採用 FD 的前提是：若不做差分、直接以單一波資料估計第 $k$ 個自變數的效應 $\beta_k$，估計結果會受到未觀測混淆因子 $U$ 影響。本研究以 negative control exposure [10, 11] 從資料面檢驗此前提是否成立。NCE 需要在結果之後才測量的自變數，而國八的各自變數皆測量於國七的憂鬱之後，故 NCE 以國七的憂鬱為結果；又因 FD 假設效應 $\beta_k$ 在兩波相同，國七橫斷面關聯所對應的正是 FD 所估計的效應，NCE 的結果因此可直接用來檢視以單一時間點估計 $\beta_k$ 是否受到混淆。做法是對每個自變數 $k$ 分別配適以下迴歸：
+
+$$
+Y_{i1} = b_{0k} + b_{1k} X_{ik1} + \gamma_k X_{ik2} + \eta_k \cdot gender_i + e_{ik},
+$$
+
+其中 $Y_{i1}$ 為學生 $i$ 國七的憂鬱，$X_{ik1}$、$X_{ik2}$ 分別為第 $k$ 個自變數在國七與國八的值，$gender_i$ 為性別（男 = 1，女 = 0）；$b_{0k}$ 為截距，$b_{1k}$ 為國七的值的係數，$\eta_k$ 為性別的係數，$e_{ik}$ 為誤差項；$\gamma_k$ 為國八的值的係數，是本分析關注的對象。各變數之間的因果結構如圖 4.1。
+
+```{r}
+#| label: fig-dag
+#| fig-cap: "圖 4.1　Negative control exposure 的因果結構"
+save_png("fig_dag.png", 7.5, 2.8, function() {
+  par(mar = c(0, 0, 0, 0))
+  plot(NA, xlim = c(0, 10.4), ylim = c(0.1, 3), axes = FALSE, xlab = "", ylab = "")
+  box_at <- function(x, y, lab, dashed = FALSE, fill = "white") {
+    rect(x - 1.45, y - 0.38, x + 1.45, y + 0.38, lty = if (dashed) 2 else 1, col = fill)
+    text(x, y, lab, cex = 0.9)
+  }
+  box_at(5.2, 2.4, "未觀測混淆因子 U", dashed = TRUE, fill = "grey95")
+  box_at(1.5, 0.8, bquote("國七的分數 " * X[ik1]))
+  box_at(5.2, 0.8, bquote("國七的憂鬱 " * Y[i1]))
+  box_at(8.9, 0.8, bquote(atop("國八的分數 " * X[ik2], "（NCE）")))
+  arrows(4.5, 2.02, 2.0, 1.18, length = 0.1, lwd = 1.5)
+  arrows(5.2, 2.02, 5.2, 1.18, length = 0.1, lwd = 1.5)
+  arrows(5.9, 2.02, 8.4, 1.18, length = 0.1, lwd = 1.5)
+  arrows(2.95, 0.8, 3.75, 0.8, length = 0.1, lwd = 1.5)
+  text(3.35, 0.3, bquote("效應 " * beta[k]), cex = 0.85)
+  arrows(7.45, 0.8, 6.65, 0.8, length = 0.1, lwd = 1.5, lty = 2)
+  text(7.05, 0.8, "×", cex = 1.6, font = 2)
+})
+```
+
+國八的行為發生在國七的憂鬱之後，不可能影響國七的憂鬱。因此，若在迴歸中同時放入第 $k$ 個自變數在國七的分數 $X_{ik1}$ 與在國八的分數 $X_{ik2}$ 後，國八的分數 $X_{ik2}$ 仍與國七的憂鬱 $Y_{i1}$ 相關，則此關聯只可能來自同時影響該自變數與憂鬱的未觀測混淆因子 $U$。放入國七的分數 $X_{ik1}$，是為了排除「國八的分數 $X_{ik2}$ 因與國七的分數 $X_{ik1}$ 相關，而間接與國七的憂鬱 $Y_{i1}$ 相關」這條路徑。因此，若國八分數的係數 $\gamma_k$ 顯著不為 0，即表示存在未觀測混淆因子 $U$；係數 $\gamma_k$ 為正，代表若只以單一波資料估計效應 $\beta_k$，估計值會偏高，為負則偏低。此外，NCE 推論的前提是未觀測混淆因子 $U$ 對國七的分數 $X_{ik1}$ 與國八的分數 $X_{ik2}$ 的影響方向相同；由於兩波題目相同、參與學生相同，此前提相當合理。
+
+以網路成癮為例：家人關心較少的學生，可能在國七、國八都較容易網路成癮，也較容易憂鬱。此時，即使國八的成癮程度不可能回頭影響國七的憂鬱，兩者仍會因為家人關心程度這項共同因素而相關。若資料中真的出現這種關聯，就表示只用國七資料估計時，有一部分關聯其實來自這類穩定特質，而這正是 FD 透過差分要消去的部分。NCE 使用與 FD 相同的補值資料與估計方式，兩者的結果可直接對照。
+
+# 5 結果 (Results)
+
+對每一個自變數 $k$（$k = 1, \dots, 14$），分別檢定 FD 的效應 $\beta_k$ 與 NCE 的係數 $\gamma_k$：
+
+$$
+\text{FD：} H_0\!:\beta_k=0 \ \text{vs.}\ H_1\!:\beta_k\neq0, \qquad
+\text{NCE：} H_0\!:\gamma_k=0 \ \text{vs.}\ H_1\!:\gamma_k\neq0 .
+$$
+
+FD 拒絕 $H_0$ 表示第 $k$ 個自變數在同一名學生身上的變化與憂鬱的變化有關；NCE 拒絕 $H_0$ 表示若只以單一波資料估計效應 $\beta_k$，會受到未觀測混淆因子 $U$ 影響。
+
+## 5.1 FD 估計結果
+
+表 5.1 與圖 5.1 為 FD 模型的估計結果。
+
+```{r}
+#| label: tbl-fd
+#| tbl-cap: "表 5.1　FD 估計結果（依效應絕對值排序）"
+ord <- c(ordfd(P), "gender男", "(Intercept)")
+fd_tab <- data.frame(
+  變數 = lab[ord],
+  `效應 β` = f3(fd[ord, "est"]),
+  `叢集 SE` = f3(fd[ord, "se"]),
+  `95% CI` = paste0("[", f2(fd[ord, "lo"]), ", ", f2(fd[ord, "hi"]), "]"),
+  p = fmt_p(fd[ord, "p"]),
+  `Holm p` = ifelse(ord %in% P, fmt_p(holm_fd[ord]), "--"),
+  `FMI（m=20）` = f3(fd[ord, "fmi"]),
+  `FMI（m=5）`  = f3(fd5[ord, "fmi"]),
+  check.names = FALSE, row.names = NULL)
+save_csv(fd_tab, "table_fd.csv")
+fd_tab
+```
+
+```{r}
+#| label: forest-fn
+forest <- function(est, lo, hi, p, labels, xlab) {
+  k  <- order(est)
+  cl <- ifelse(p[k] < .05, "black", "grey65")
+  par(mar = c(4.5, 11, 1, 1))
+  plot(est[k], seq_along(k), pch = 19, col = cl, yaxt = "n", ylab = "",
+       xlim = range(lo, hi), xlab = xlab)
+  axis(2, at = seq_along(k), labels = labels[k], las = 1, cex.axis = 0.85)
+  abline(v = 0, col = "grey60", lty = 2)
+  segments(lo[k], seq_along(k), hi[k], seq_along(k), lwd = 2, col = cl)
+  legend("bottomright", legend = c("p < 0.05", "未達顯著"), col = c("black", "grey65"),
+         pch = 19, lwd = 2, bty = "n", cex = 0.85)
+}
+```
+
+```{r}
+#| label: fig-fd
+#| fig-cap: "圖 5.1　FD：各自變數變化量對憂鬱變化量的效應與 95% 信賴區間。黑色為 p < 0.05，灰色為未達顯著。"
+kf <- c(P, "gender男")
+save_png("fig_fd.png", 7, 5, function()
+  forest(fd[kf, "est"], fd[kf, "lo"], fd[kf, "hi"], fd[kf, "p"], lab[kf], "效應 β"))
+```
+
+**顯著的自變數：**14 個自變數中有 `r length(sig_fd)` 個的效應 $\beta_k$ 在 $p < 0.05$ 下顯著不為 0：`r join(paste0(lab[ordfd(sig_fd)], "（$\\beta = ", f3(fd[ordfd(sig_fd), "est"]), "$）"))`。其中正向效應為 `r join(lab[ordfd(sig_fd[fd[sig_fd, "est"] > 0])])`，負向效應為 `r join(lab[ordfd(sig_fd[fd[sig_fd, "est"] < 0])])`。經 Holm 法校正後仍顯著的有 `r join(lab[ordfd(holm_fd_sig)])`。
+
+**性別與截距：**性別係數 $\eta = `r b("gender男")`$（$`r bp("gender男")`$），`r if (fd["gender男", "p"] < .05) "達顯著" else "未達顯著，表示在 14 個自變數的變化量維持不變的情況下，未偵測到性別對一年間憂鬱變化量的顯著效應"`。截距 $\alpha = `r b("(Intercept)")`$（$`r bp("(Intercept)")`$），表示女生在 14 個自變數都沒有變動時，一年間憂鬱平均變化 `r b("(Intercept)")` 個標準差。
+
+**補值的影響：**各係數的 FMI 介於 `r f2(fmi_rng[1])` 至 `r f2(fmi_rng[2])`，表示總變異中只有 `r round(100 * fmi_rng[1])`%–`r round(100 * fmi_rng[2])`% 來自補值，結果主要由觀察到的資料決定。只用 5 份補值時（$m = 5$），FMI 介於 `r f2(min(fd5[, "fmi"]))` 至 `r f2(max(fd5[, "fmi"]))`；由於補值間變異只以 5 個估計值計算，$m = 5$ 的 FMI 估計較不穩定。
+
+## 5.2 NCE 檢驗結果
+
+表 5.2 與圖 5.2 為 14 個 NCE 模型中，國八分數的係數 $\gamma_k$。
+
+```{r}
+#| label: tbl-nce
+#| tbl-cap: "表 5.2　NCE 結果（依係數絕對值排序）"
+o <- P[order(-abs(nce[, "est"]))]
+nce_tab <- data.frame(
+  變數 = lab[o],
+  `係數 γ` = f3(nce[o, "est"]),
+  `叢集 SE` = f3(nce[o, "se"]),
+  `95% CI` = paste0("[", f2(nce[o, "lo"]), ", ", f2(nce[o, "hi"]), "]"),
+  p = fmt_p(nce[o, "p"]),
+  `Holm p` = fmt_p(holm_nce[o]),
+  判讀 = ifelse(nce[o, "p"] < .05, "偵測到 U", "未偵測到"),
+  check.names = FALSE, row.names = NULL)
+save_csv(nce_tab, "table_nce.csv")
+nce_tab
+```
+
+```{r}
+#| label: fig-nce
+#| fig-cap: "圖 5.2　NCE：各自變數國八分數的係數 γ 與 95% 信賴區間。黑色為 p < 0.05（偵測到未觀測混淆因子），灰色為未達顯著。"
+save_png("fig_nce.png", 7, 5, function()
+  forest(nce[, "est"], nce[, "lo"], nce[, "hi"], nce[, "p"], lab[P], "國八分數的係數 γ"))
+```
+
+**偵測到未觀測混淆因子的自變數：**14 個自變數中有 `r length(sig_nce)` 個的係數 $\gamma_k$ 在 $p < 0.05$ 下顯著不為 0，表示這些自變數若只以單一波資料估計效應 $\beta_k$，會受到未觀測混淆因子 $U$ 影響：
+
+- 係數 $\gamma_k > 0$（單一波估計會偏向正向）：`r join(lab[sig_nce[nce[sig_nce, "est"] > 0]])`。
+- 係數 $\gamma_k < 0$（單一波估計會偏向負向）：`r join(lab[sig_nce[nce[sig_nce, "est"] < 0]])`。
+
+經 Holm 法校正後仍顯著的有 `r join(lab[holm_nce_sig])`。
+
+**未偵測到的自變數：**`r join(lab[setdiff(P, sig_nce)])`，國八分數的係數 $\gamma_k$ 皆未達顯著。
+
+## 5.3 FD 與 NCE 對照
+
+依 FD 的效應 $\beta_k$ 與 NCE 的係數 $\gamma_k$ 是否顯著，可將 14 個自變數分為四類（表 5.3）。
+
+```{r}
+#| label: tbl-compare
+#| tbl-cap: "表 5.3　FD 效應與 NCE 偵測結果對照"
+lvl <- c(A = "有混淆，消去後仍有效果", B = "有混淆，消去後無效果",
+         C = "未偵測到混淆，有效果", D = "未偵測到混淆，也未偵測到效應")
+oc <- c(cls_A, cls_B, cls_C, cls_D)
+typ <- ifelse(oc %in% cls_A, lvl["A"], ifelse(oc %in% cls_B, lvl["B"],
+       ifelse(oc %in% cls_C, lvl["C"], lvl["D"])))
+cmp_tab <- data.frame(
+  變數 = lab[oc],
+  `效應 β` = f3(fd[oc, "est"]), `FD p` = fmt_p(fd[oc, "p"]),
+  `係數 γ` = f3(nce[oc, "est"]), `NCE p` = fmt_p(nce[oc, "p"]),
+  類型 = typ, check.names = FALSE, row.names = NULL)
+save_csv(cmp_tab, "table_compare.csv")
+cmp_tab
+```
+
+- **有混淆，消去後仍有效果（`r length(cls_A)` 個）：**`r join(lab[cls_A])`。單一波的關聯含有未觀測混淆因子 $U$ 的成分，但 FD 消去未觀測混淆因子 $U$ 後，同一名學生自身的變化仍與憂鬱變化有關。
+- **有混淆，消去後無效果（`r length(cls_B)` 個）：**`r join(lab[cls_B])`。單一波的關聯可能主要來自未觀測混淆因子 $U$；消去後，未偵測到同一名學生自身變化的效應。
+- **未偵測到混淆，有效果（`r length(cls_C)` 個）：**`r join(lab[cls_C])`。
+- **未偵測到混淆，也未偵測到效應（`r length(cls_D)` 個）：**`r join(lab[cls_D])`。
+
+## 5.4 補值份數的敏感度分析
+
+為確認 20 份補值已足夠，另只使用前 5 份補值資料（$m = 5$）重新估計 FD 與 NCE（表 5.4）。由於 20 份補值彼此獨立產生，前 5 份即構成一組 $m = 5$ 的 multiple imputation。
+
+```{r}
+#| label: tbl-m5
+#| tbl-cap: "表 5.4　補值份數 m = 20 與 m = 5 的比較"
+m_tab <- data.frame(
+  變數 = lab[P],
+  `β（m=20）` = f3(fd[P, "est"]),   `FD p（m=20）` = fmt_p(fd[P, "p"]),
+  `β（m=5）`  = f3(fd5[P, "est"]),  `FD p（m=5）`  = fmt_p(fd5[P, "p"]),
+  `γ（m=20）` = f3(nce[P, "est"]),  `NCE p（m=20）` = fmt_p(nce[P, "p"]),
+  `γ（m=5）`  = f3(nce5[P, "est"]), `NCE p（m=5）`  = fmt_p(nce5[P, "p"]),
+  check.names = FALSE, row.names = NULL)
+save_csv(m_tab, "table_m5.csv")
+knitr::kable(m_tab, align = c("l", rep("c", 8)))
+```
+
+兩種補值份數下，FD 效應 $\beta_k$ 的差異最大為 `r f3(max_dbeta)`，NCE 係數 $\gamma_k$ 的差異最大為 `r f3(max_dgamma)`。`r if (length(fd_flip) == 0 && length(nce_flip) == 0) "所有自變數在 FD 與 NCE 中的顯著性皆未改變，表示 20 份補值已足以使結果穩定，補值份數不影響本研究的結論。" else paste0("顯著性改變的自變數為：FD ", join(lab[fd_flip]), "；NCE ", join(lab[nce_flip]), "。這些自變數的 p 值接近 0.05，結論對補值份數較敏感，解讀時宜保守。")`
+
+本研究的主要結果以 $m = 20$ 為準：依 White 等人 [12] 的建議，補值份數至少應為 FMI 的 100 倍；本研究 FD 係數的 FMI 最高約為 `r f2(fmi_rng[2])`，所需補值份數約為 `r ceiling(100 * fmi_rng[2])` 份，$m = 20$ 已足夠，$m = 5$ 則略為不足。
+
+# 6 推論與討論 (Inference and Discussion)
+
+## 6.1 單一波資料的估計受到未觀測混淆
+
+NCE 在 14 個自變數中有 `r length(sig_nce)` 個的係數 $\gamma_k$ 顯著不為 0，其中 `r join(lab[holm_nce_sig])` 經 Holm 法校正後仍顯著。這表示若只用單一波資料，例如只看國七，網路成癮較高的學生憂鬱也較高，這個關聯有一部分來自學生之間原本就存在的穩定差異，也就是未觀測混淆因子 $U$，而不是網路成癮本身的效應。這從資料面支持了本研究採用 FD 的必要性：若不做差分，這些自變數的效應估計會受到未觀測混淆因子 $U$ 影響而產生偏誤。`r eda4 <- c("real_self_esteem", "online_time_leisure", "online_learning_selfreg", "online_coping"); if (all(eda4 %in% sig_nce)) "這也與 EDA 的結果相呼應：各特徵與憂鬱的變化量相關普遍只剩同波相關的三到六成，其中降幅較大的現實自尊、娛樂上網時間、上網學習自律與網路因應，皆為 NCE 偵測到未觀測混淆的自變數。" else ""`
+
+## 6.2 消去未觀測混淆因子後的效應
+
+在第 4 節的假設成立下，FD 的效應 $\beta_k$ 可解讀為同一名學生第 $k$ 個自變數改變時，其憂鬱隨之改變的幅度，不受穩定的個人特質、家庭背景等未觀測混淆因子 $U$ 影響。
+
+網路成癮的效應為 $\beta = `r b("internet_addiction")`$（$`r bp("internet_addiction")`$），`r fd_sig_word("internet_addiction")`：同一名學生的網路成癮較前一年多上升一個標準差時，憂鬱平均多變化 `r b("internet_addiction")` 個標準差。而 NCE 的係數 $\gamma = `r g("internet_addiction")`$（$`r gp("internet_addiction")`$）顯示，若只以單一波資料估計，會混入未觀測混淆因子 $U$ 造成的關聯（例如家庭關心較少的學生同時較容易成癮、也較容易憂鬱），使估計值`r dir_word("internet_addiction")`。
+
+網路自我的效應為 $\beta = `r b("online_self")`$（$`r bp("online_self")`$），`r fd_sig_word("online_self")`。網路自我衡量學生多認同網路上的自己、多傾向在網路上呈現與現實不同的自我；這種傾向增加時，憂鬱也隨之變化，可能反映學生以網路作為逃離現實壓力的出口。
+
+現實自尊的效應為 $\beta = `r b("real_self_esteem")`$（$`r bp("real_self_esteem")`$），`r fd_sig_word("real_self_esteem")`。NCE 的係數 $\gamma = `r g("real_self_esteem")`$（$`r gp("real_self_esteem")`$），表示單一波資料的估計會`r dir_word("real_self_esteem")`；兩者之間可能有一部分來自共同的穩定特質，例如情緒較容易起伏、容易往負面想的學生，一方面較常否定自己而自尊較低，另一方面也較容易出現憂鬱症狀；又如從小在較少肯定與支持的家庭中成長的學生，可能同時自尊較低、憂鬱較高。
+
+數位近用困難衡量學生對 3C 產品與網路費用的負擔感受，其效應為 $\beta = `r b("digital_access_difficulty")`$（$`r bp("digital_access_difficulty")`$），`r fd_sig_word("digital_access_difficulty")`。NCE 的係數 $\gamma = `r g("digital_access_difficulty")`$（$`r gp("digital_access_difficulty")`$）顯示，若只以單一波資料估計，會混入未觀測混淆因子 $U$ 造成的關聯（例如家庭經濟較不寬裕的學生，同時較常覺得 3C 與網路費用是負擔、也較容易憂鬱），使估計值`r dir_word("digital_access_difficulty")`。
+
+數位素養的效應為 $\beta = `r b("digital_literacy")`$（$`r bp("digital_literacy")`$），`r fd_sig_word("digital_literacy")`，但經 Holm 法校正後`r if (holm_fd["digital_literacy"] < .05) "仍顯著" else "未達顯著"`（$`r ptx(holm_fd["digital_literacy"])`$）。NCE 的係數 $\gamma = `r g("digital_literacy")`$（$`r gp("digital_literacy")`$）顯示，若只以單一波資料估計，會混入未觀測混淆因子 $U$ 造成的關聯（例如學習能力較好、家中學習資源較多的學生，同時數位素養較高、也較不容易憂鬱），使估計值`r dir_word("digital_literacy")`。
+
+## 6.3 效應主要來自未觀測混淆的自變數
+
+`r if (length(cls_B) > 0) paste0(join(lab[cls_B]), "在 NCE 中偵測到未觀測混淆，但 FD 未偵測到效應。這表示它們在單一波資料中與憂鬱的關聯，可能主要來自學生之間的穩定差異，而非同一名學生行為改變所帶來的影響。") else "本研究中沒有自變數屬於此類。"``r if ("online_time_leisure" %in% cls_B) "以娛樂上網時間為例，EDA 中觀察到的 J 形關係，可能主要反映「哪些學生」上網時間較長，而非「上網時間變長」本身會使憂鬱上升。" else ""`
+
+## 6.4 未偵測到效應與未觀測混淆的自變數
+
+`r join(lab[cls_D])`（共 `r length(cls_D)` 個）在 FD 與 NCE 中皆未達顯著，即本研究未偵測到這些自變數對憂鬱的顯著因果效應，其單一波資料的估計也未偵測到未觀測混淆因子 $U$ 的影響。
+
+這些自變數多屬於「怎麼使用網路」的工具性行為或態度，而非與情緒相關的網路經驗。三題電腦操作衡量的是具體的操作習慣；上網動機衡量的是學生認同網路有哪些用處；上網時間（學習）則是用於課業的上網時間。相較之下，效應最大的網路成癮、網路自我與現實自尊，都涉及學生對網路的依賴程度或對自己的評價。這個對比顯示，與憂鬱變化最有關的並非上網本身，而是學生與網路之間的心理關係。數位素養雖然也達顯著，但經多重比較校正後不再顯著，證據較弱。
+
+性別係數 $\eta = `r b("gender男")`$（$`r bp("gender男")`$），即在 14 個自變數的變化量維持不變的情況下，`r if (fd["gender男", "p"] < .05) "性別對一年間憂鬱變化量有顯著效應" else "未偵測到性別對一年間憂鬱變化量的顯著效應。此結果與 EDA 一致：未控制其他自變數時，男女的憂鬱變化量差異很小，控制 14 個自變數的變化後，FD 也未偵測到性別對憂鬱變化量的顯著效應"`。
+
+截距 $\alpha = `r b("(Intercept)")`$（$`r bp("(Intercept)")`$），表示女生在 14 個自變數都沒有變動時，國七升國八這一年憂鬱平均變化 `r b("(Intercept)")` 個標準差；這部分的變化來自本研究模型以外、兩波間所有學生共同面對的變化，例如升上國八後的課業與生活環境改變。
+
+## 6.5 研究假設與限制
+
+本研究的推論建立在以下假設之上：
+
+1. **未觀測混淆因子 $U$ 不隨時間改變：**唯有個人特質、家庭背景等因素在兩波間維持不變，相減才能將其消去。兩波間隔約一年，這些因素大幅變動的可能性較低；但青春期身心變化快速，若有隨時間改變的因素，例如課業壓力、同儕關係、家庭經濟變化，同時影響自變數與憂鬱，其影響不會被差分消去。
+2. **Strict exogeneity：**各波的誤差項與兩波的自變數皆無關。FD 與 NCE 的推論皆以此為前提。
+3. **反向因果：**現實自尊、網路因應、網路自我與網路社會比較，與憂鬱同屬自我評價或情緒反應的層次。憂鬱上升也可能使學生自尊下降、更常上網尋求慰藉，因此這些自變數的效應 $\beta_k$ 不一定代表「該自變數導致憂鬱」，也可能是雙向的。同理，若國七的憂鬱會影響這些自變數國八的分數，NCE 的係數 $\gamma_k$ 也可能部分來自這條路徑，而不完全來自未觀測混淆因子 $U$。
+4. **Missing at random：**缺失比例低，每個欄位最多約 `r round(100 * max_miss_n / N)`%；各係數的 FMI 介於 `r f2(fmi_rng[1])` 至 `r f2(fmi_rng[2])`，補值假設造成的影響有限。國七、國八分開補值時，補值只使用同一波的資訊，未利用同一名學生另一波的分數。
+5. **未觀測混淆因子 $U$ 對兩波自變數的影響方向相同：**這使係數 $\gamma_k$ 的正負號可用來判斷單一波估計的偏誤方向。
+
+此外，所有變數皆為學生自填，同一次施測的作答狀態可能同時影響多個量表；憂鬱量表只採兩波共同的 12 題，不含自傷與輕生題目，結論不宜延伸至自傷風險；樣本排除了國七數位素養全答「不知道」的 `r n_dk` 人，結果不一定適用於這群學生；兩波間隔僅一年，需要較長時間才會顯現的效應可能無法捕捉。
+
+# 7 創新性與延伸性 (Innovation and Extensibility)
+
+## 7.1 創新性
+
+過去探討數位使用與青少年憂鬱的研究多為橫斷面設計，難以排除學生之間原本就存在的差異。本研究的方法有兩點特色：
+
+1. **以 FD 消去未觀測混淆因子：**一般的迴歸只能控制有測量到的變數，FD 則利用同一名學生兩波的資料，以學生自己前後的變化估計效應，不需要測量這些混淆因子，也能消去不隨時間改變的個人特質與家庭背景。
+2. **以 NCE 從資料面檢驗混淆是否存在：**採用 FD 的理由通常只停留在理論上的主張。本研究利用「國八的行為不可能影響國七的憂鬱」這個時間順序，以 NCE 實際檢驗單一波資料的估計是否受到未觀測混淆因子 $U$ 影響，並由係數 $\gamma_k$ 的正負號判斷偏誤的方向。結果顯示 14 個自變數中有 `r length(sig_nce)` 個的單一波估計受到未觀測混淆因子 $U$ 影響`r if (length(cls_B) > 0) paste0("，其中 ", join(lab[cls_B]), " 等 FD 未偵測到效應的自變數，也可能因未觀測混淆因子 $U$ 而呈現與憂鬱有關") else ""`，使採用 FD 的必要性有資料上的依據。
+
+## 7.2 延伸性
+
+1. **加入更多波資料：**若 TIGPS 累積第三波以上的資料，可採用 random-intercept cross-lagged panel model 等動態追蹤資料模型，同時估計自變數對憂鬱、以及憂鬱對自變數的效應，處理本研究無法排除的反向因果問題。
+2. **納入隨時間改變的變數：**FD 無法消去隨時間改變的混淆因子。TIGPS 原始資料中的睡眠、霸凌、家庭氣氛等變數若納入模型，可進一步控制這類因素。
+3. **應用於其他結果變數：**本研究的 FD 與 NCE 流程不限於憂鬱，可直接套用於焦慮、學業表現等其他結果變數，檢驗數位使用習慣的效應是否也受到未觀測混淆影響。
+
+# 參考文獻 (References)
+
+[1] Odgers, C. L., & Jensen, M. R. (2020). Annual research review: Adolescent mental health in the digital age: Facts, fears, and future directions. *Journal of Child Psychology and Psychiatry*, 61(3), 336–348.
+
+[2] 中央研究院社會學研究所（2024）。臺灣數位世代青少年的成長歷程追蹤研究（TIGPS）第一波、第二波學生問卷資料。國科會計畫 NSTC 112-2740-H-001-002-SSS。
+
+[3] Sallis, J. E., Gripsrud, G., Olsson, U. H., & Silkoset, R. (2021). *Research Methods and Data Analysis for Business Decisions: A Primer Using SPSS*. Springer. https://doi.org/10.1007/978-3-030-84421-9
+
+[4] Holgado-Tello, F. P., Chacón-Moscoso, S., Barbero-García, I., & Vila-Abad, E. (2010). Polychoric versus Pearson correlations in exploratory and confirmatory factor analysis of ordinal variables. *Quality & Quantity*, 44(1), 153–166.
+
+[5] Cronbach, L. J. (1951). Coefficient alpha and the internal structure of tests. *Psychometrika*, 16(3), 297–334.
+
+[6] van Buuren, S., & Groothuis-Oudshoorn, K. (2011). mice: Multivariate imputation by chained equations in R. *Journal of Statistical Software*, 45(3), 1–67.
+
+[7] Rubin, D. B. (1987). *Multiple Imputation for Nonresponse in Surveys*. Wiley.
+
+[8] Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics*, 6(2), 65–70.
+
+[9] Wooldridge, J. M. (2010). *Econometric Analysis of Cross Section and Panel Data* (2nd ed.). MIT Press.
+
+[10] Lipsitch, M., Tchetgen Tchetgen, E., & Cohen, T. (2010). Negative controls: A tool for detecting confounding and bias in observational studies. *Epidemiology*, 21(3), 383–388.
+
+[11] Davies, N. M., Thomas, K. H., Taylor, A. E., Taylor, G. M. J., Martin, R. M., Munafò, M. R., & Windmeijer, F. (2017). How to compare instrumental variable and conventional regression analyses using negative controls and bias plots. *International Journal of Epidemiology*, 46(6), 2067–2077.
+
+[12] White, I. R., Royston, P., & Wood, A. M. (2011). Multiple imputation using chained equations: Issues and guidance for practice. *Statistics in Medicine*, 30(4), 377–399.
+
+
+# 附錄：各特徵的描述統計 {.appendix}
+
+以 `Hmisc::describe()` 計算。Info 越接近 1 表示數值越連續、資訊越多；Gmd 為隨機抽兩人時分數差距的平均，比標準差不易受極端值影響；相異值少的欄位會改列各值的次數與比例。
+
+```{r}
+#| label: eda-describe
+options(prType = "html")
+Hmisc::describe(eda_df[paste0(rep(FEAT, each = 2), c("_w1", "_w2"))] |> mutate(across(everything(), ~ round(.x, 3))),
+                descript = "plan2 features", digits = 3)
+```
+
+```{r}
+#| label: abstract-check
+#| include: false
+# 摘要與第 2 節標題中的數字是直接寫在文字裡的；這裡核對它們與程式結果一致，不一致就停止 render
+stopifnot(N == 4237, G == 166, length(P) == 14, length(sig_fd) == 5, length(sig_nce) == 8,
+          length(unlist(BLOCKS)) == 55, length(FEATURES) == 8)
+```
