@@ -10,6 +10,8 @@
 
 ## 內容
 
+**線上閱讀**：[完整報告](https://utauorca.github.io/2026-Data-Science-Prom/plan2_report_full.html)｜[AI 使用說明](https://utauorca.github.io/2026-Data-Science-Prom/ai_assistance_statement.html)｜[海報](https://utauorca.github.io/2026-Data-Science-Prom/poster.pdf)
+
 | 檔案 | 說明 |
 |------|------|
 | `poster.pdf` | 競賽海報（比賽時版本） |
